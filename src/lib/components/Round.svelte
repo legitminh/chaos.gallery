@@ -23,7 +23,7 @@
   const waitingFor = $derived(shared.order.filter((id) => shared.players.some((player) => player.id === id) && shared.submitted[id] !== round).length);
 
   let text = $state(''), editing = $state(true), leaving = $state(false);
-  const editor = untrack(() => kind === 'sketch' ? newSketch() : undefined);
+  const editor = untrack(() => kind === 'sketch' ? newSketch(session.shared?.settings.canvasWidth, session.shared?.settings.canvasHeight) : undefined);
   let canvas = $state<SketchCanvas>();
 
   function submit() {

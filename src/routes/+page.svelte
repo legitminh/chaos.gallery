@@ -8,6 +8,8 @@
   import Reveal from '../lib/components/Reveal.svelte';
   import Vote from '../lib/components/Vote.svelte';
   import Results from '../lib/components/Results.svelte';
+  import WordTurn from '../lib/components/WordTurn.svelte';
+  import WordResults from '../lib/components/WordResults.svelte';
   import { session } from '../lib/game/session.svelte';
 
   type Screen = '#home' | '#settings' | '#lobby' | '#game';
@@ -38,11 +40,16 @@
     addEventListener('beforeunload', unload);
     return () => { removeEventListener('hashchange', changed); removeEventListener('beforeunload', unload); };
   });
+  /** Screens that fill the viewport and page nothing: drawing, and guessing (the chat scrolls itself). */
+  const fullScreen = $derived.by(() => {
+    const phase = session.phase;
+    return (phase.name === 'round' && phase.kind === 'sketch') || phase.name === 'draw' || phase.name === 'choose';
+  });
   const back = () => history.length > 1 && document.referrer === '' ? history.back() : go('#home');
 </script>
 
 <Keyflow options={{ storagePrefix: 'chaos-library:', keypathVisible: 'auto', themeId: 'system', minBox: 40, lockstep: false }}>
-  <Document scrollKeys={screen === '#game' && session.phase.name === 'round' && session.phase.kind === 'sketch' ? false : {}}>
+  <Document scrollKeys={screen === '#game' && fullScreen ? false : {}}>
     <main class:game={screen === '#game'} aria-label="chaos library">
       {#if screen === '#settings'}<Settings back={() => go('#home')} />
       {:else if screen === '#lobby'}<Lobby back={() => go('#home')} />
@@ -52,7 +59,9 @@
           {#key `${phase.round}`}<Round round={phase.round} total={phase.total} kind={phase.kind} deadline={phase.deadline} />{/key}
         {:else if phase.name === 'reveal'}<Reveal stream={phase.stream} step={phase.step} />
         {:else if phase.name === 'vote'}{#key phase.category}<Vote category={phase.category} deadline={phase.deadline} />{/key}
-        {:else if phase.name === 'results'}<Results winners={phase.winners} />{/if}
+        {:else if phase.name === 'results'}<Results winners={phase.winners} />
+        {:else if phase.name === 'choose' || phase.name === 'draw' || phase.name === 'turnEnd'}{#key phase.turn}<WordTurn {phase} />{/key}
+        {:else if phase.name === 'standings'}<WordResults />{/if}
       {:else}<Home {go} />{/if}
     </main>
   </Document>

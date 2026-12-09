@@ -7,13 +7,19 @@ import { SignalClient, type ServerMessage, type SignalData } from '../net/signal
 import { Peer } from '../net/peer';
 import { profile, displayName } from '../profile.svelte';
 import { roundKind, roundSeconds, seatFor, streamFor, totalRounds } from './rules';
-import { DEFAULT_SETTINGS, entryKey, parseKey, type Entry, type HostMessage, type PeerMessage, type Settings, type Shared, type VoteCategory, type Winner } from './types';
+import { DEFAULT_SETTINGS, entryKey, parseKey, type ChatLine, type Drawing, type Entry, type HostMessage, type PeerMessage, type Settings, type Shared, type VoteCategory, type Winner } from './types';
+import { MAX_IMAGE } from './images';
+import { chars, distance, normalize, pickWords } from './words';
 
 const SETTINGS_KEY = 'chaos-library:host-settings';
 /** Late submissions (auto-submitted at the deadline) get this long to arrive. */
 const ROUND_GRACE = 4000;
 const VOTE_GRACE = 1500;
 const CONNECT_TIMEOUT = 20_000;
+/** Guess the word: how long the answer stays on screen between turns. */
+const TURN_END_MS = 5000;
+const MAX_FRAME = 2_000_000;
+const MAX_CHAT = 200;
 
 const ERRORS: Record<string, string> = {
   'no-lobby': 'no open lobby right now. host one?',
@@ -35,6 +41,18 @@ export class Session {
   avatars = $state<Record<string, string>>({});
   /** True once this player can talk to the host (always true for the host). */
   linked = $state(false);
+  /** Guess the word: chat lines this player can see, the artist's live canvas, the finished drawings. */
+  chat = $state.raw<ChatLine[]>([]);
+  frame = $state<{ turn: number; image: string }>();
+  gallery = $state.raw<Drawing[]>([]);
+  /** Sent to the artist alone: the words to pick from, then the chosen word. */
+  choices = $state<{ turn: number; words: string[] }>();
+  word = $state<{ turn: number; word: string }>();
+  /** Host only: the current turn's secret, and words already played this game. */
+  private secret?: { turn: number; words: string[]; word: string; reveal: number[] };
+  private usedWords = new Set<string>();
+  private chatSeq = 0;
+  private hintTimer?: ReturnType<typeof setTimeout>;
   /** Host clock minus ours, so deadlines read the same everywhere. */
   private clockOffset = 0;
   private signal?: SignalClient;
@@ -73,11 +91,12 @@ export class Session {
   private fail(message: string) { this.reset(); this.status = 'idle'; this.error = message; }
 
   private reset() {
-    clearTimeout(this.timer); clearTimeout(this.connectTimer);
+    clearTimeout(this.timer); clearTimeout(this.connectTimer); clearTimeout(this.hintTimer);
     for (const peer of this.peers.values()) { peer.onclose = () => {}; peer.close(); }
     this.peers.clear();
     const signal = this.signal; this.signal = undefined; signal?.close();
     this.shared = null; this.streams = []; this.avatars = {}; this.linked = false; this.error = ''; this.clockOffset = 0;
+    this.chat = []; this.frame = undefined; this.gallery = []; this.choices = undefined; this.word = undefined; this.secret = undefined;
   }
 
   // ------------------------------------------------------------------ server messages
@@ -153,10 +172,17 @@ export class Session {
   private becomeHost() {
     const shared = this.shared!;
     const phase = shared.phase;
-    if (phase.name === 'round' || phase.name === 'vote') phase.deadline = this.local(phase.deadline);
+    if ('deadline' in phase) phase.deadline = this.local(phase.deadline);
+    if (phase.name === 'draw') phase.start = this.local(phase.start);
     this.clockOffset = 0; this.linked = true;
     clearTimeout(this.connectTimer);
     this.signal?.send({ t: 'open', open: phase.name === 'lobby' });
+    // The old host kept the word secret; we may not know it, so a turn in progress ends here.
+    if (phase.name === 'choose' || phase.name === 'draw') {
+      const known = this.word?.turn === phase.turn ? this.word.word : '';
+      this.endTurn(known);
+      return;
+    }
     this.publish(); this.schedule(); this.checkProgress();
   }
 
@@ -172,7 +198,21 @@ export class Session {
       case 'streams': this.streams = message.streams; break;
       case 'avatars': this.avatars = { ...this.avatars, ...message.avatars }; break;
       case 'kick': this.fail(message.reason); break;
+      case 'choices': this.choices = { turn: message.turn, words: message.words.map(String) }; break;
+      case 'word': this.word = { turn: message.turn, word: String(message.word) }; break;
+      case 'frame': this.frame = { turn: message.turn, image: message.image }; break;
+      case 'chat': this.chat = [...this.chat, message.line].slice(-MAX_CHAT); break;
+      case 'gallery':
+        if (message.reset) { this.gallery = []; this.chat = []; }
+        this.gallery = [...this.gallery, ...message.drawings].sort((a, b) => a.turn - b.turn);
+        break;
     }
+  }
+
+  /** Host: a message for one player (ourselves included). */
+  private sendTo(id: string, message: HostMessage) {
+    if (id === this.selfId) this.onHost(message);
+    else this.peers.get(id)?.send(message);
   }
 
   private storeEntry(stream: number, round: number, entry: Entry) {
@@ -213,6 +253,7 @@ export class Session {
           const peer = this.peers.get(from);
           peer?.send({ t: 'avatars', avatars: $state.snapshot(this.avatars) });
           if (this.streams.length) peer?.send({ t: 'streams', streams: this.streams });
+          if (this.gallery.length) peer?.send({ t: 'gallery', drawings: this.gallery, reset: true });
         }
         this.publish();
         break;
@@ -225,7 +266,7 @@ export class Session {
         const stream = streamFor(seat, phase.round, shared.order.length);
         const entry: Entry = { kind: phase.kind, author: from, authorName: this.player(from)?.name ?? 'anonymous' };
         if (phase.kind === 'text') entry.text = String(message.entry.text ?? '').slice(0, 200);
-        else if (typeof message.entry.image === 'string' && message.entry.image.startsWith('data:image/') && message.entry.image.length < 3_000_000) entry.image = message.entry.image;
+        else if (typeof message.entry.image === 'string' && message.entry.image.startsWith('data:image/') && message.entry.image.length < MAX_IMAGE) entry.image = message.entry.image;
         if (!entry.text && !entry.image) entry.skipped = true;
         this.storeEntry(stream, phase.round, entry);
         this.broadcast({ t: 'entry', stream, round: phase.round, entry });
@@ -242,6 +283,32 @@ export class Session {
         this.publish(); this.checkProgress();
         break;
       }
+      case 'choose': {
+        const phase = shared.phase, secret = this.secret;
+        if (phase.name !== 'choose' || phase.artist !== from || phase.turn !== message.turn || !secret) return;
+        const word = secret.words[Math.floor(Number(message.index))];
+        if (word) this.beginDraw(word);
+        break;
+      }
+      case 'guess': this.onGuess(from, String(message.text ?? '')); break;
+      case 'frame': {
+        const phase = shared.phase;
+        if (phase.name !== 'draw' || phase.artist !== from || phase.turn !== message.turn) return;
+        if (typeof message.image !== 'string' || !message.image.startsWith('data:image/') || message.image.length > MAX_FRAME) return;
+        this.frame = { turn: phase.turn, image: message.image };
+        this.broadcast({ t: 'frame', turn: phase.turn, image: message.image }, from);
+        break;
+      }
+      case 'drawing': {
+        const phase = shared.phase, secret = this.secret;
+        if (!secret || secret.turn !== message.turn || (phase.name !== 'draw' && phase.name !== 'turnEnd') || phase.artist !== from) return;
+        if (this.gallery.some((drawing) => drawing.turn === message.turn)) return;
+        const image = typeof message.image === 'string' && message.image.startsWith('data:image/') && message.image.length < MAX_IMAGE ? message.image : undefined;
+        const drawing: Drawing = { turn: message.turn, word: secret.word, author: from, authorName: this.player(from)?.name ?? 'anonymous', image };
+        this.gallery = [...this.gallery, drawing];
+        this.broadcast({ t: 'gallery', drawings: [drawing] });
+        break;
+      }
     }
   }
 
@@ -251,11 +318,15 @@ export class Session {
   updateProfile() { if (this.status === 'joined') this.send({ t: 'profile', name: displayName(profile.name), avatar: profile.avatar }); }
   submit(round: number, entry: Pick<Entry, 'text' | 'image'>) { this.send({ t: 'submit', round, entry: entry as Entry }); }
   vote(category: VoteCategory, key: string) { this.send({ t: 'vote', category, key }); }
+  chooseWord(turn: number, index: number) { this.send({ t: 'choose', turn, index }); }
+  guess(text: string) { const value = text.trim().slice(0, 100); if (value) this.send({ t: 'guess', text: value }); }
+  sendFrame(turn: number, image: string) { this.send({ t: 'frame', turn, image }); }
+  sendDrawing(turn: number, image?: string) { this.send({ t: 'drawing', turn, image }); }
 
   // ------------------------------------------------------------------ host actions
   updateSettings(patch: Partial<Settings>) {
     if (!this.isHost || !this.shared) return;
-    Object.assign(this.shared.settings, patch);
+    Object.assign(this.shared.settings, $state.snapshot(patch));
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.shared.settings)); } catch { /* unavailable */ }
     this.publish();
   }
@@ -264,6 +335,7 @@ export class Session {
     const shared = this.shared;
     if (!this.isHost || !shared) return;
     shared.order = shared.players.map((player) => player.id);
+    if (shared.settings.type === 'words') { this.startWords(); return; }
     const total = totalRounds(shared.settings, shared.order.length);
     this.streams = shared.order.map(() => new Array(total).fill(null));
     this.broadcast({ t: 'streams', streams: this.streams });
@@ -274,7 +346,7 @@ export class Session {
 
   backToLobby() {
     if (!this.isHost || !this.shared) return;
-    clearTimeout(this.timer);
+    clearTimeout(this.timer); clearTimeout(this.hintTimer);
     this.shared.phase = { name: 'lobby' };
     this.signal?.send({ t: 'open', open: true });
     this.publish();
@@ -365,7 +437,12 @@ export class Session {
     const shared = this.shared;
     if (!this.isHost || !shared) return;
     const phase = shared.phase, present = this.present();
-    if (phase.name === 'round' && present.every((id) => shared.submitted[id] === phase.round)) this.finishRound();
+    if (phase.name === 'choose' || phase.name === 'draw') {
+      const players = new Set(shared.players.map((player) => player.id));
+      if (!players.has(phase.artist)) { this.endTurn(this.secret?.word ?? ''); return; }
+      const guessers = shared.players.filter((player) => player.id !== phase.artist);
+      if (phase.name === 'draw' && guessers.length && guessers.every((player) => shared.guessed?.[player.id] !== undefined)) this.endTurn(this.secret?.word ?? '');
+    } else if (phase.name === 'round' && present.every((id) => shared.submitted[id] === phase.round)) this.finishRound();
     else if (phase.name === 'vote') {
       const kind = phase.category === 'art' ? 'sketch' : 'text';
       const voters = shared.players.filter((player) => this.candidates(phase.category).some((key) => { const entry = this.entry(key); return entry?.kind === kind && entry.author !== player.id; }));
@@ -379,6 +456,134 @@ export class Session {
     if (!this.isHost || !phase) return;
     if (phase.name === 'round') this.timer = setTimeout(() => this.finishRound(), Math.max(0, phase.deadline - Date.now()) + ROUND_GRACE);
     else if (phase.name === 'vote') this.timer = setTimeout(() => this.finishVote(), Math.max(0, phase.deadline - Date.now()) + VOTE_GRACE);
+    else if (phase.name === 'choose') this.timer = setTimeout(() => {
+      const words = this.secret?.words ?? [];
+      this.beginDraw(words[Math.floor(Math.random() * words.length)] ?? '');
+    }, Math.max(0, phase.deadline - Date.now()) + 300);
+    else if (phase.name === 'draw') this.timer = setTimeout(() => this.endTurn(this.secret?.word ?? ''), Math.max(0, phase.deadline - Date.now()) + 300);
+    else if (phase.name === 'turnEnd') this.timer = setTimeout(() => this.startTurn(phase.turn + 1), Math.max(0, phase.deadline - Date.now()));
+  }
+
+  // ------------------------------------------------------------------ guess the word (host)
+  private startWords() {
+    const shared = this.shared!;
+    shared.scores = Object.fromEntries(shared.order.map((id) => [id, 0]));
+    shared.guessed = {}; shared.submitted = {}; shared.votes = {}; shared.tallies = {};
+    this.streams = []; this.usedWords.clear();
+    this.broadcast({ t: 'gallery', drawings: [], reset: true }); this.gallery = []; this.chat = [];
+    this.signal?.send({ t: 'open', open: false });
+    this.startTurn(0);
+  }
+
+  private startTurn(turn: number) {
+    const shared = this.shared!, settings = shared.settings, seats = shared.order.length;
+    clearTimeout(this.hintTimer);
+    const total = totalRounds(settings, seats);
+    const present = new Set(shared.players.map((player) => player.id));
+    // The seat whose turn it is draws; a seat that left passes to the next one still here.
+    let artist: string | undefined;
+    for (let step = 0; step < seats && !artist; step++) { const id = shared.order[(turn + step) % seats]; if (present.has(id)) artist = id; }
+    if (turn >= total || !artist) { this.showStandings(); return; }
+    const count = Math.min(10, Math.max(1, Math.round(settings.wordChoices)));
+    const words = pickWords(settings.language, settings.wordTags, count, this.usedWords);
+    this.secret = { turn, words, word: '', reveal: [] };
+    shared.guessed = {};
+    shared.phase = { name: 'choose', turn, total, artist, deadline: Date.now() + settings.chooseSeconds * 1000 };
+    this.sendTo(artist, { t: 'choices', turn, words });
+    this.publish(); this.schedule();
+  }
+
+  private beginDraw(word: string) {
+    const shared = this.shared!, phase = shared.phase, secret = this.secret;
+    if (phase.name !== 'choose' || !secret) return;
+    if (!word) { this.endTurn(''); return; }
+    secret.word = word; this.usedWords.add(word);
+    // Random reveal order over every character, spaces included.
+    const order = chars(word).map((_, index) => index);
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    secret.reveal = order;
+    const now = Date.now(), settings = shared.settings;
+    shared.phase = { name: 'draw', turn: phase.turn, total: phase.total, artist: phase.artist, start: now, deadline: now + settings.drawSeconds * 1000,
+      hint: { length: settings.showLength ? chars(word).length : undefined, shown: [] } };
+    this.sendTo(phase.artist, { t: 'word', turn: phase.turn, word });
+    this.say(`${this.player(phase.artist)?.name ?? 'someone'} is drawing.`);
+    this.publish(); this.schedule(); this.scheduleHint();
+  }
+
+  /** Reveal characters over time: floor(elapsed / duration × slope × length), always keeping one hidden. */
+  private scheduleHint() {
+    clearTimeout(this.hintTimer);
+    const shared = this.shared!, phase = shared.phase, secret = this.secret;
+    if (phase.name !== 'draw' || !secret) return;
+    const slope = Math.min(1, Math.max(0, shared.settings.revealSlope)), letters = chars(secret.word), length = letters.length;
+    if (slope <= 0 || length < 2) return;
+    const next = phase.hint.shown.length + 1;
+    if (next > length - 1) return;
+    const duration = phase.deadline - phase.start, at = phase.start + next * duration / (slope * length);
+    if (at >= phase.deadline) return;
+    this.hintTimer = setTimeout(() => {
+      const current = this.shared?.phase;
+      if (current?.name !== 'draw' || current.turn !== phase.turn) return;
+      const index = secret.reveal[current.hint.shown.length];
+      current.hint.shown = [...current.hint.shown, [index, letters[index]] as [number, string]].sort((a, b) => a[0] - b[0]);
+      this.publish(); this.scheduleHint();
+    }, Math.max(0, at - Date.now()));
+  }
+
+  private onGuess(from: string, raw: string) {
+    const shared = this.shared!, phase = shared.phase, text = raw.trim().slice(0, 100);
+    if (!text) return;
+    const name = this.player(from)?.name ?? 'anonymous';
+    if (phase.name !== 'draw' || !this.secret?.word) { this.post({ from, name, text, kind: 'chat' }); return; }
+    const word = this.secret.word, guessed = shared.guessed ??= {};
+    if (from === phase.artist || guessed[from] !== undefined) {
+      // The artist and players who know the word talk among themselves, and can't spell it out.
+      if (normalize(text).includes(normalize(word))) return;
+      this.post({ from, name, text, kind: 'chat', inner: true });
+      return;
+    }
+    const attempt = normalize(text), answer = normalize(word);
+    if (attempt === answer) {
+      const left = Math.max(0, phase.deadline - Date.now()) / Math.max(1, phase.deadline - phase.start);
+      const points = Math.round(50 + 450 * left);
+      const scores = shared.scores ??= {};
+      guessed[from] = points;
+      scores[from] = (scores[from] ?? 0) + points;
+      const guessers = Math.max(1, shared.players.filter((player) => player.id !== phase.artist).length);
+      scores[phase.artist] = (scores[phase.artist] ?? 0) + Math.round(points / guessers);
+      this.post({ from, name, text: `${name} guessed the word!`, kind: 'correct' });
+      this.publish(); this.checkProgress();
+      return;
+    }
+    this.post({ from, name, text, kind: 'chat' });
+    if (answer.length >= 4 && distance(attempt, answer) === 1) this.post({ from, name, text: `“${text}” is close!`, kind: 'close' });
+  }
+
+  /** Deliver a chat line to whoever may see it. */
+  private post(line: Omit<ChatLine, 'id'>) {
+    const shared = this.shared!, phase = shared.phase, full: ChatLine = { ...line, id: ++this.chatSeq };
+    for (const player of shared.players) {
+      if (line.kind === 'close' && player.id !== line.from) continue;
+      if (line.inner && phase.name === 'draw' && player.id !== phase.artist && shared.guessed?.[player.id] === undefined) continue;
+      this.sendTo(player.id, { t: 'chat', line: full });
+    }
+  }
+  private say(text: string) { this.post({ from: '', name: '', text, kind: 'system' }); }
+
+  private endTurn(word: string) {
+    const shared = this.shared!, phase = shared.phase;
+    if (phase.name !== 'choose' && phase.name !== 'draw') return;
+    clearTimeout(this.hintTimer);
+    if (this.secret) this.secret.word ||= word;
+    shared.phase = { name: 'turnEnd', turn: phase.turn, total: phase.total, artist: phase.artist, word, deadline: Date.now() + TURN_END_MS };
+    this.say(word ? `the word was “${word}”.` : 'the turn was skipped.');
+    this.publish(); this.schedule();
+  }
+
+  private showStandings() {
+    clearTimeout(this.timer); clearTimeout(this.hintTimer);
+    this.shared!.phase = { name: 'standings' };
+    this.publish();
   }
 }
 

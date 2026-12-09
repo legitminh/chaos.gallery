@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { LineTextBox, NumberBox, SubKeyframe } from '@legitminh/keyflow';
+  import { HorizontalSlider, LineTextBox, NumberBox, SubKeyframe } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
   import Avatar from './Avatar.svelte';
   import Overlay from './Overlay.svelte';
   import { session } from '../game/session.svelte';
   import { totalRounds, CODE_PATTERN } from '../game/rules';
   import { GAME_TYPES } from '../game/types';
+  import { LANGUAGES, WORD_TAGS, wordsFor, type WordTag } from '../game/words';
+  import { MIN_SIDE, MAX_SIDE } from '../game/images';
 
   let { back }: { back: () => void } = $props();
   let asking = $state(false), code = $state(''), codeError = $state(''), copied = $state('');
@@ -26,6 +28,18 @@
   }
   const link = $derived(shared ? `${location.origin}${location.pathname}?join=${shared.code}` : '');
   const seconds = (value: number) => `${value} s`;
+  const words = $derived(settings?.type === 'words');
+  const typeLabel = $derived(GAME_TYPES.find((type) => type.id === settings?.type)?.label ?? settings?.type);
+  const languageLabel = $derived(LANGUAGES.find((language) => language.id === settings?.language)?.label ?? settings?.language);
+  const bankSize = $derived(settings ? wordsFor(settings.language, settings.wordTags).length : 0);
+  const TAG_LABELS: Record<WordTag, string> = { noun: 'nouns', verb: 'verbs', adj: 'adjectives', acronym: 'acronyms', other: 'other' };
+  function toggleTag(tag: WordTag) {
+    if (!settings) return;
+    const tags = settings.wordTags.includes(tag) ? settings.wordTags.filter((item) => item !== tag) : [...settings.wordTags, tag];
+    if (tags.length) session.updateSettings({ wordTags: tags });
+  }
+  let slope = $state(0);
+  $effect(() => { slope = settings?.revealSlope ?? 0; });
 </script>
 
 <div class="page">
@@ -77,8 +91,8 @@
       <div class="row">
         <span class="stream-label">type</span>
         {#if host}
-          <SubKeyframe label={`game type: ${settings.type}`} items={GAME_TYPES.map((type) => ({ id: type.id, label: type.id === settings.type ? `${type.label} ✓` : type.label, on_select: () => session.updateSettings({ type: type.id }) }))} />
-        {:else}<strong>{settings.type}</strong>{/if}
+          <SubKeyframe label={`game type: ${typeLabel}`} items={GAME_TYPES.map((type) => ({ id: type.id, label: type.id === settings.type ? `${type.label} ✓` : type.label, on_select: () => session.updateSettings({ type: type.id }) }))} />
+        {:else}<strong>{typeLabel}</strong>{/if}
       </div>
       <div class="row">
         <span class="stream-label">rounds</span>
@@ -87,8 +101,46 @@
             format={(value) => settings.perPlayer ? `× ${value}` : String(value)} onchange={(value) => session.updateSettings({ rounds: value })} />
           <Control onclick={() => session.updateSettings({ perPlayer: !settings.perPlayer, rounds: 1 })} aria-pressed={settings.perPlayer}>rounds × players: {settings.perPlayer ? 'on' : 'off'}</Control>
         {:else}<strong>{settings.perPlayer ? `× ${settings.rounds} players` : settings.rounds}</strong>{/if}
-        <span class="muted">= {rounds} {rounds === 1 ? 'round' : 'rounds'} now (text, sketch, text…)</span>
+        {#if words}<span class="muted">= {rounds} {rounds === 1 ? 'turn' : 'turns'} now (one drawing each)</span>
+        {:else}<span class="muted">= {rounds} {rounds === 1 ? 'round' : 'rounds'} now (text, sketch, text…)</span>{/if}
       </div>
+      {#if words}
+        <div class="row">
+          <span class="stream-label">language</span>
+          {#if host}
+            <SubKeyframe label={`language: ${languageLabel}`} items={LANGUAGES.map((language) => ({ id: language.id, label: language.id === settings.language ? `${language.label} ✓` : language.label, on_select: () => session.updateSettings({ language: language.id }) }))} />
+          {:else}<strong>{languageLabel}</strong>{/if}
+        </div>
+        <div class="row">
+          <span class="stream-label">words</span>
+          {#each WORD_TAGS as tag (tag)}
+            {@const on = settings.wordTags.includes(tag)}
+            {#if host}<Control onclick={() => toggleTag(tag)} aria-pressed={on}>{TAG_LABELS[tag]}{on ? ' ✓' : ''}</Control>
+            {:else if on}<strong>{TAG_LABELS[tag]}</strong>{/if}
+          {/each}
+          <span class="muted">{bankSize} words</span>
+        </div>
+        <div class="row">
+          <span class="stream-label">choices</span>
+          {#if host}<NumberBox value={settings.wordChoices} min={1} max={10} step={1} width="4ch" label="word choices" onchange={(value) => session.updateSettings({ wordChoices: value })} />
+          {:else}<strong>{settings.wordChoices}</strong>{/if}
+          <span class="stream-label">pick time</span>
+          {#if host}<NumberBox value={settings.chooseSeconds} min={3} max={120} step={1} width="5ch" label="pick seconds" format={seconds} onchange={(value) => session.updateSettings({ chooseSeconds: value })} />
+          {:else}<strong>{seconds(settings.chooseSeconds)}</strong>{/if}
+          <span class="stream-label">draw time</span>
+          {#if host}<NumberBox value={settings.drawSeconds} min={10} max={900} step={5} width="5ch" label="draw seconds" format={seconds} onchange={(value) => session.updateSettings({ drawSeconds: value })} />
+          {:else}<strong>{seconds(settings.drawSeconds)}</strong>{/if}
+        </div>
+        <div class="row">
+          {#if host}<Control onclick={() => session.updateSettings({ showLength: !settings.showLength })} aria-pressed={settings.showLength}>show letter count: {settings.showLength ? 'on' : 'off'}</Control>
+          {:else}<span>show letter count: <strong>{settings.showLength ? 'on' : 'off'}</strong></span>{/if}
+        </div>
+        <div class="row">
+          <span class="stream-label">reveal slope {settings.revealSlope.toFixed(2)}</span>
+          {#if host}<HorizontalSlider bind:value={slope} min={0} max={1} step={0.05} label="reveal slope" onchange={(value) => session.updateSettings({ revealSlope: value })} />{/if}
+          <span class="muted">{settings.revealSlope ? `up to ${Math.round(settings.revealSlope * 100)}% of the word shows by the end` : 'no letters revealed'}</span>
+        </div>
+      {:else}
       <div class="row">
         <span class="stream-label">text round</span>
         {#if host}<NumberBox value={settings.textSeconds} min={5} max={600} step={5} width="5ch" label="text round seconds" format={seconds} onchange={(value) => session.updateSettings({ textSeconds: value })} />
@@ -112,6 +164,16 @@
           {#if host}<NumberBox value={settings.votePromptSeconds} min={5} max={120} step={0.5} width="5ch" label="prompt vote seconds" format={seconds} onchange={(value) => session.updateSettings({ votePromptSeconds: value })} />
           {:else}<strong>{seconds(settings.votePromptSeconds)}</strong>{/if}
         {/if}
+      </div>
+      {/if}
+      <div class="row">
+        <span class="stream-label">canvas</span>
+        {#if host}
+          <NumberBox value={settings.canvasWidth} min={MIN_SIDE} max={MAX_SIDE} step={1} width="6ch" label="canvas width" format={(value) => `${value} w`} onchange={(value) => session.updateSettings({ canvasWidth: value })} />
+          <span aria-hidden="true">×</span>
+          <NumberBox value={settings.canvasHeight} min={MIN_SIDE} max={MAX_SIDE} step={1} width="6ch" label="canvas height" format={(value) => `${value} h`} onchange={(value) => session.updateSettings({ canvasHeight: value })} />
+          <Control onclick={() => session.updateSettings({ canvasWidth: 4096, canvasHeight: 3072 })}>reset canvas</Control>
+        {:else}<strong>{settings.canvasWidth} × {settings.canvasHeight} px</strong>{/if}
       </div>
     </div>
 
