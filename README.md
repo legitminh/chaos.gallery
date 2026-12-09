@@ -1,4 +1,4 @@
-# chaos library
+# chaos gallery
 
 A peer-to-peer party game for the browser: write a prompt, sketch the one you get, describe the sketch you get, pass it on. When the streams are revealed, everyone votes for the best art and the best prompt.
 

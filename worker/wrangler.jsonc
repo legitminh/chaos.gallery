@@ -1,6 +1,6 @@
 {
-  // Matchmaking + WebRTC signaling for chaos library. Game data never passes through here.
-  "name": "chaos-library-signal",
+  // Matchmaking + WebRTC signaling for chaos gallery. Game data never passes through here.
+  "name": "chaos-gallery-signal",
   "main": "src/index.ts",
   "compatibility_date": "2025-11-01",
   "durable_objects": { "bindings": [{ "name": "MATCHMAKER", "class_name": "Matchmaker" }] },

@@ -16,7 +16,7 @@
 </script>
 
 <div class="page home">
-  <h1 class="title"><span>chaos</span> <span>library</span></h1>
+  <h1 class="title"><span>chaos</span> <span>gallery</span></h1>
   <p class="muted">write a prompt, sketch the one you get, describe the sketch you get, pass it on. watch it fall apart.</p>
 
   <section class="card profile" aria-label="profile">

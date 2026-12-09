@@ -1,6 +1,6 @@
 {
-  "name": "chaos library",
-  "short_name": "chaos library",
+  "name": "chaos gallery",
+  "short_name": "chaos gallery",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#1f2430",

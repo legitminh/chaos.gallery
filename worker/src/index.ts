@@ -1,5 +1,5 @@
 /**
- * chaos library signaling: matchmaking and WebRTC handshakes. Game traffic is peer to peer and never comes here.
+ * chaos gallery signaling: matchmaking and WebRTC handshakes. Game traffic is peer to peer and never comes here.
  *
  *   GET /ws    WebSocket. One global Durable Object holds every lobby; sockets hibernate between messages,
  *              so an idle lobby costs nothing.
@@ -37,7 +37,7 @@ export default {
       return env.MATCHMAKER.getByName('global').fetch(request);
     }
     if (url.pathname === '/ice') return Response.json({ iceServers: await iceServers(env) }, { headers: { ...cors, 'Cache-Control': 'no-store' } });
-    if (url.pathname === '/') return new Response('chaos library signaling', { headers: cors });
+    if (url.pathname === '/') return new Response('chaos gallery signaling', { headers: cors });
     return new Response('not found', { status: 404, headers: cors });
   }
 };

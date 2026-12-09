@@ -17,7 +17,7 @@
     if (!drawing.image) return;
     const link = document.createElement('a');
     const extension = drawing.image.startsWith('data:image/webp') ? 'webp' : 'png';
-    link.href = drawing.image; link.download = `chaos-library-${drawing.turn + 1}-${drawing.word.replace(/\s+/g, '-')}.${extension}`;
+    link.href = drawing.image; link.download = `chaos-gallery-${drawing.turn + 1}-${drawing.word.replace(/\s+/g, '-')}.${extension}`;
     document.body.append(link); link.click(); link.remove();
   }
 </script>

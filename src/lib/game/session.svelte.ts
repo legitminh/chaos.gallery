@@ -11,7 +11,7 @@ import { DEFAULT_SETTINGS, entryKey, parseKey, type ChatLine, type Drawing, type
 import { MAX_IMAGE } from './images';
 import { chars, distance, normalize, pickWords } from './words';
 
-const SETTINGS_KEY = 'chaos-library:host-settings';
+const SETTINGS_KEY = 'chaos-gallery:host-settings';
 /** Late submissions (auto-submitted at the deadline) get this long to arrive. */
 const ROUND_GRACE = 4000;
 const VOTE_GRACE = 1500;

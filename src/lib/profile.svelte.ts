@@ -1,6 +1,6 @@
 /** The local player's name and avatar, saved in this browser. */
 
-const KEY = 'chaos-library:profile';
+const KEY = 'chaos-gallery:profile';
 const AVATAR_SIZE = 96;
 
 function load(): { name: string; avatar?: string } {

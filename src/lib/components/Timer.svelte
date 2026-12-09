@@ -4,7 +4,7 @@
 
   /** Seconds left (number only), counting down. Pressing it hides or shows the number; the choice is remembered. */
   let { deadline, onexpire }: { deadline: number; onexpire?: () => void } = $props();
-  const KEY = 'chaos-library:timer-hidden';
+  const KEY = 'chaos-gallery:timer-hidden';
   let hidden = $state(false), now = $state(Date.now()), fired = false;
   try { hidden = localStorage.getItem(KEY) === '1'; } catch { /* unavailable */ }
   const left = $derived(Math.max(0, Math.ceil((deadline - now) / 1000)));

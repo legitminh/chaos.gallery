@@ -59,7 +59,7 @@ function download(bytes: Uint8Array, name: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-const fileName = (starter: string) => `chaos-library-${starter.replace(/[^\w-]+/g, '-').toLowerCase() || 'stream'}`;
+const fileName = (starter: string) => `chaos-gallery-${starter.replace(/[^\w-]+/g, '-').toLowerCase() || 'stream'}`;
 
 export async function exportGif(entries: Entry[], avatars: Record<string, string>) {
   const gif = GIFEncoder();

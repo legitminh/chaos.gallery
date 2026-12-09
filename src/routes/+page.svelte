@@ -48,9 +48,9 @@
   const back = () => history.length > 1 && document.referrer === '' ? history.back() : go('#home');
 </script>
 
-<Keyflow options={{ storagePrefix: 'chaos-library:', keypathVisible: 'auto', themeId: 'system', minBox: 40, lockstep: false }}>
+<Keyflow options={{ storagePrefix: 'chaos-gallery:', keypathVisible: 'auto', themeId: 'system', minBox: 40, lockstep: false }}>
   <Document scrollKeys={screen === '#game' && fullScreen ? false : {}}>
-    <main class:game={screen === '#game'} aria-label="chaos library">
+    <main class:game={screen === '#game'} aria-label="chaos gallery">
       {#if screen === '#settings'}<Settings back={() => go('#home')} />
       {:else if screen === '#lobby'}<Lobby back={() => go('#home')} />
       {:else if screen === '#game'}
