@@ -1,0 +1,433 @@
+<script lang="ts">
+  /**
+   * The sketch round's canvas: notework's drawing UI on the visual.editor engine, trimmed to one raster
+   * layer, with the round timer and a leave (Esc) control on the tool stream.
+   */
+  import { onMount, untrack, type Snippet } from 'svelte';
+  import { get_input_frame, active_input_frame, min_box, SubKeyframe, HorizontalSlider, NumberBox, type SubKeyframeController } from '@legitminh/keyflow';
+  import { CanvasRenderer, InputController, ViewTransform, fromPointerEvents, rotateQuad, scaleQuad, translateQuad, moveCorner, moveEdge, edgeMidpoint, quadCenter,
+    type VisualEditor, type Rect, type Quad } from 'visual.editor';
+  import Control from './Control.svelte';
+  import ToolIcon from './ToolIcon.svelte';
+  import ColorPalette from './ColorPalette.svelte';
+
+  type CanvasTool = 'brush' | 'eraser' | 'lasso' | 'pan' | 'transform';
+  let { editor: initialEditor, locked = false, leading, trailing }: {
+    editor: VisualEditor;
+    /** After submitting: the drawing is kept but can't change until "edit". */
+    locked?: boolean;
+    /** Tool-stream items before and after the drawing tools (timer, leave, done). */
+    leading?: Snippet; trailing?: Snippet;
+  } = $props();
+  /** The canvas is made for one drawing; a new drawing mounts a new canvas. */
+  const editor = untrack(() => initialEditor);
+
+  const frame = get_input_frame();
+  const view = new ViewTransform(editor.width, editor.height);
+  let renderer: CanvasRenderer | undefined;
+  let canvas = $state<HTMLCanvasElement>(), viewport = $state<HTMLDivElement>();
+  let brushMenu = $state<SubKeyframeController>(), eraserMenu = $state<SubKeyframeController>(), viewMenu = $state<SubKeyframeController>();
+
+  const read = <T,>(...args: [...unknown[], T]): T => args[args.length - 1] as T;
+  let revision = $state(0), stateVersion = $state(0), selectionVersion = $state(0), viewVersion = $state(0);
+  let notice = $state('');
+  let trace = $state.raw<[number, number][]>([]);
+  let space = false, shift = false;
+  let panTool = $state(false), transformTool = $state(false);
+  /** Until the player zooms or pans, the canvas keeps fitting the viewport (rotation, keyboards, resizes). */
+  let userView = false;
+
+  const tool = $derived(read(stateVersion, panTool ? 'pan' : transformTool ? 'transform' : editor.state.tool) as CanvasTool);
+  const selection = $derived(read(selectionVersion, editor.selection));
+  const session = $derived(read(selectionVersion, revision, editor.transform));
+  const color = $derived(read(stateVersion, editor.state.color));
+  const paletteColors = $derived(read(stateVersion, [...editor.doc.config.palette]));
+  const recentColors = $derived(read(stateVersion, [...editor.state.recentColors]));
+  let openRecent = $state<string[]>([]);
+  const canUndo = $derived(read(revision, selectionVersion, editor.canUndo)), canRedo = $derived(read(revision, selectionVersion, editor.canRedo));
+  const zoomText = $derived(read(viewVersion, `${Math.round(view.zoom * 100)}%`));
+
+  const off = editor.on((change) => {
+    if (change === 'history' || change === 'content') revision++;
+    if (change === 'state' || change === 'brushes') stateVersion++;
+    if (change === 'selection') selectionVersion++;
+  });
+  function redraw() { viewVersion++; renderer?.request(); }
+
+  // ------------------------------------------------------------------ input
+  type Gesture = { kind: 'paint' | 'lasso' | 'move' | 'resize' | 'quad'; origin: [number, number]; box?: Rect; corner?: string; quad?: Quad; handle?: string };
+  let gesture: Gesture | undefined, pendingHandle: string | undefined;
+  let pinchStart: { zoom: number; anchor: [number, number] } | undefined;
+  const inside = ([x, y]: [number, number]) => x >= 0 && y >= 0 && x <= editor.width && y <= editor.height;
+  function insideQuad(q: Quad, [x, y]: [number, number]) {
+    let sign = 0;
+    for (let i = 0; i < 4; i++) {
+      const [ax, ay] = q[i], [bx, by] = q[(i + 1) % 4], cross = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+      if (Math.abs(cross) < 1e-9) continue;
+      if (!sign) sign = Math.sign(cross); else if (Math.sign(cross) !== sign) return false;
+    }
+    return true;
+  }
+
+  const input = new InputController({
+    strokeBegin(point) {
+      if (locked) return;
+      const p = view.toDocument(point.x, point.y), current = tool;
+      if (current === 'transform') {
+        const quad = editor.transform?.quad;
+        if (!quad) return;
+        const xs = quad.map((c) => c[0]), ys = quad.map((c) => c[1]);
+        const thin = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * view.zoom < 32;
+        const grabbed = pendingHandle?.startsWith('edge:') && thin && insideQuad(quad, p) ? undefined : pendingHandle;
+        if (grabbed || insideQuad(quad, p)) gesture = { kind: 'quad', origin: p, quad: quad.map((c) => [...c]) as Quad, handle: grabbed ?? 'move' };
+        return;
+      }
+      if (current === 'lasso') {
+        const sel = editor.selection, box = editor.floating?.box ?? sel?.rect;
+        const within = box && p[0] >= box.x && p[0] <= box.x + box.width && p[1] >= box.y && p[1] <= box.y + box.height;
+        if (sel && box && (pendingHandle?.startsWith('corner:') || within)) {
+          if (!editor.transform && !editor.beginTransform()) return;
+          const corner = pendingHandle?.startsWith('corner:') ? pendingHandle.slice(7) : undefined;
+          gesture = { kind: corner ? 'resize' : 'move', origin: p, box: { ...editor.floating!.box }, corner };
+        } else { editor.deselect(); gesture = { kind: 'lasso', origin: p }; trace = [p]; }
+        return;
+      }
+      if (current !== 'brush' && current !== 'eraser') return;
+      if (!inside(p)) return;
+      if (editor.beginStroke(p[0], p[1], point.pressure, current)) gesture = { kind: 'paint', origin: p };
+    },
+    strokeMove(point) {
+      const p = view.toDocument(point.x, point.y);
+      if (!gesture) return;
+      if (gesture.kind === 'paint') editor.strokeTo(p[0], p[1], point.pressure, shift);
+      else if (gesture.kind === 'lasso') { const last = trace.at(-1)!; if (Math.hypot(p[0] - last[0], p[1] - last[1]) * view.zoom >= 1) trace = [...trace, p]; }
+      else if (gesture.kind === 'quad') dragQuad(gesture, p);
+      else resizeBox(gesture, p);
+    },
+    strokeEnd(point) {
+      const current = gesture; gesture = undefined;
+      if (!current) return;
+      const p = view.toDocument(point.x, point.y);
+      if (current.kind === 'paint') { editor.strokeTo(p[0], p[1], point.pressure, shift); editor.endStroke(); }
+      else if (current.kind === 'lasso') { editor.lasso(trace); trace = []; if (!editor.selection) notice = 'nothing selected.'; }
+      else if (current.kind === 'quad') dragQuad(current, p);
+      else { resizeBox(current, p); editor.commitTransform(); }
+    },
+    strokeCancel() {
+      const current = gesture; gesture = undefined; trace = [];
+      if (current?.kind === 'paint') editor.cancelStroke();
+      else if (current?.kind === 'move' || current?.kind === 'resize') editor.cancelTransform();
+      else if (current?.kind === 'quad' && current.quad) editor.setTransformQuad(current.quad);
+    },
+    pan(dx, dy) { userView = true; view.panBy(dx, dy); redraw(); },
+    pinch(phase, scale, x, y) {
+      if (phase === 'begin') pinchStart = { zoom: view.zoom, anchor: view.toDocument(x, y) };
+      else if (phase === 'move' && pinchStart) { userView = true; view.anchor(pinchStart.anchor[0], pinchStart.anchor[1], x, y, pinchStart.zoom * scale); redraw(); }
+      else pinchStart = undefined;
+    },
+    undo, redo
+  }, { taps: false });
+  let lastPenAt = 0;
+
+  function resizeBox(g: Gesture, p: [number, number]) {
+    const box = g.box!, dx = Math.round(p[0] - g.origin[0]), dy = Math.round(p[1] - g.origin[1]);
+    if (g.kind === 'move') { editor.setTransform({ ...box, x: box.x + dx, y: box.y + dy }); return; }
+    const west = g.corner!.endsWith('w'), north = g.corner!.startsWith('n');
+    const x = west ? Math.min(box.x + dx, box.x + box.width - 1) : box.x, y = north ? Math.min(box.y + dy, box.y + box.height - 1) : box.y;
+    editor.setTransform({ x, y, width: west ? box.x + box.width - x : Math.max(1, box.width + dx), height: north ? box.y + box.height - y : Math.max(1, box.height + dy) });
+  }
+  function dragQuad(g: Gesture, p: [number, number]) {
+    const q = g.quad!, dx = p[0] - g.origin[0], dy = p[1] - g.origin[1], handle = g.handle!;
+    if (handle === 'move') editor.setTransformQuad(translateQuad(q, dx, dy));
+    else if (handle.startsWith('corner:')) { const corner = Number(handle.slice(7)); editor.setTransformQuad(moveCorner(q, corner, [q[corner][0] + dx, q[corner][1] + dy])); }
+    else if (handle.startsWith('edge:')) editor.setTransformQuad(moveEdge(q, Number(handle.slice(5)), dx, dy));
+    redraw();
+  }
+
+  function syncInputOptions() {
+    input.options.panMode = space || panTool;
+    input.options.smoothing = tool === 'brush' ? editor.currentBrush.smoothing : 0;
+  }
+  function pointer(event: PointerEvent, phase: 'down' | 'move' | 'up' | 'cancel') {
+    if (!viewport) return;
+    if (event.pointerType === 'pen') lastPenAt = Date.now();
+    shift = event.shiftKey;
+    if (phase === 'down') {
+      if (event.button > 2) return;
+      event.preventDefault();
+      viewport.setPointerCapture(event.pointerId);
+      const target = event.target as Element;
+      const corner = target.getAttribute?.('data-raster-corner'), quadHandle = target.getAttribute?.('data-transform-handle');
+      pendingHandle = quadHandle ?? (corner ? `corner:${corner}` : undefined);
+      syncInputOptions();
+    }
+    const rect = viewport.getBoundingClientRect();
+    for (const sample of fromPointerEvents(event, rect, phase)) input.handle(sample);
+    if (phase !== 'move') pendingHandle = undefined;
+  }
+
+  // ------------------------------------------------------------------ tools
+  function undo() { if (gesture || locked) return; editor.undo(); redraw(); }
+  function redo() { if (gesture || locked) return; editor.redo(); redraw(); }
+  /** Commit any transform, cropping to the canvas (the drawing is sent as the canvas). */
+  export function finishTransform() {
+    if (editor.transform) editor.commitTransformSession(false);
+    if (transformTool) { transformTool = false; resetTransformSliders(); redraw(); }
+  }
+  async function chooseTool(next: CanvasTool) {
+    input.interrupt();
+    if (locked && next !== 'pan') return;
+    const reselect = !panTool && !transformTool && next === editor.state.tool;
+    if (next === 'transform') {
+      if (transformTool) { finishTransform(); syncInputOptions(); return; }
+      panTool = false;
+      if (!editor.beginTransformSession(false)) { notice = 'the canvas is empty.'; return; }
+      transformTool = true; resetTransformSliders(); notice = ''; redraw(); return;
+    }
+    finishTransform();
+    if (next === 'pan') { panTool = !panTool; syncInputOptions(); return; }
+    panTool = false;
+    if (reselect && next === 'lasso') editor.setState({ tool: 'brush' });
+    else if (reselect && (next === 'brush' || next === 'eraser')) void (next === 'brush' ? brushMenu : eraserMenu)?.enter();
+    else editor.setState({ tool: next });
+    syncInputOptions();
+  }
+  let rotation = $state(0), lastRotation = 0, scaleStep = $state(0), lastScale = 0;
+  function resetTransformSliders() { rotation = 0; lastRotation = 0; scaleStep = 0; lastScale = 0; }
+  $effect(() => {
+    const value = rotation;
+    untrack(() => {
+      if (!editor.transform || value === lastRotation) { lastRotation = value; return; }
+      editor.setTransformQuad(rotateQuad(editor.transform.quad, (value - lastRotation) * Math.PI / 180, quadCenter(editor.transform.quad)));
+      lastRotation = value; redraw();
+    });
+  });
+  $effect(() => {
+    const value = scaleStep;
+    untrack(() => {
+      if (!editor.transform || value === lastScale) { lastScale = value; return; }
+      editor.setTransformQuad(scaleQuad(editor.transform.quad, 2 ** (value - lastScale)));
+      lastScale = value; redraw();
+    });
+  });
+  function settleScale() { setTimeout(() => { lastScale = 0; scaleStep = 0; }, 0); }
+  function zoomBy(factor: number) { userView = true; view.zoomAt(view.zoom * factor); redraw(); }
+  function fit() { userView = false; view.fit(); redraw(); }
+  function clearSelection() { editor.clearSelection(); }
+
+  // ------------------------------------------------------------------ brush & eraser
+  let penSize = $state(editor.brushSize('brush')), eraserSize = $state(editor.brushSize('eraser'));
+  let penOpacity = $state(Math.round((editor.state.brushOpacity ?? editor.currentBrush.opacity) * 100));
+  $effect(() => { void stateVersion; untrack(() => {
+    penSize = editor.brushSize('brush'); eraserSize = editor.brushSize('eraser');
+    penOpacity = Math.round((editor.state.brushOpacity ?? editor.currentBrush.opacity) * 100);
+  }); });
+  $effect(() => { const size = penSize; untrack(() => { if (size !== editor.brushSize('brush')) editor.setState({ brushSize: size }); }); });
+  $effect(() => { const size = eraserSize; untrack(() => { if (size !== editor.brushSize('eraser')) editor.setState({ eraserSize: size }); }); });
+  $effect(() => { const value = penOpacity / 100; untrack(() => { if (Math.abs(value - (editor.state.brushOpacity ?? editor.currentBrush.opacity)) > 1e-6) editor.setState({ brushOpacity: value }); }); });
+  const brushes = $derived(read(stateVersion, [...editor.brushes].map(([reference, brush]) => ({ reference, brush }))));
+  const brushRef = $derived(read(stateVersion, editor.state.brush)), eraserRef = $derived(read(stateVersion, editor.state.eraser));
+  const shortName = (name: string) => name.replace(/^[a-z]\)\s*/, '');
+  function chooseBrush(kind: 'brush' | 'eraser', reference: string) {
+    const brush = editor.brushes.get(reference);
+    if (!brush) return;
+    if (!editor.doc.brushes.includes(reference)) editor.addBrush(reference, brush, true);
+    editor.setState(kind === 'eraser' ? { eraser: reference, eraserSize: brush.size } : { brush: reference, brushSize: brush.size, brushOpacity: brush.opacity });
+  }
+
+  // ------------------------------------------------------------------ lifecycle
+  onMount(() => {
+    view.minimumVisible = min_box.value;
+    renderer = new CanvasRenderer(canvas!, editor, view);
+    let initialized = false;
+    const resize = new ResizeObserver(() => {
+      if (!viewport) return;
+      const width = viewport.clientWidth, height = viewport.clientHeight;
+      if (width !== view.viewportWidth || height !== view.viewportHeight) input.interrupt();
+      renderer!.resize(width, height, devicePixelRatio || 1);
+      if (width > 1 && height > 1 && (!initialized || !userView)) { initialized = true; view.fit(); }
+      redraw();
+    });
+    resize.observe(viewport!);
+    const keys = (event: KeyboardEvent) => {
+      if ($active_input_frame !== frame) return;
+      const target = event.target;
+      if (event.isComposing || event.altKey || (target instanceof HTMLElement && (target.isContentEditable || target.matches('input,textarea,select')))) return;
+      const key = event.key.toLowerCase(), primary = event.ctrlKey || event.metaKey;
+      if (primary && ['b', 'z', 'y'].includes(key)) {
+        event.preventDefault(); event.stopImmediatePropagation(); if (event.repeat) return;
+        if (key === 'b') void chooseTool('brush'); else if (key === 'y' || event.shiftKey) redo(); else undo();
+      } else if ((key === 'delete' || key === 'backspace') && editor.selection) { event.preventDefault(); clearSelection(); }
+      else if (key === ' ' && document.activeElement === viewport) { event.preventDefault(); space = true; syncInputOptions(); }
+    };
+    const release = (event: KeyboardEvent) => { if (event.key === ' ') { space = false; syncInputOptions(); } };
+    const blur = () => { space = false; input.interrupt(); };
+    const move = (event: PointerEvent) => pointer(event, 'move'), up = (event: PointerEvent) => pointer(event, 'up'), cancel = (event: PointerEvent) => pointer(event, 'cancel');
+    const wheel = (event: WheelEvent) => {
+      const rect = viewport!.getBoundingClientRect();
+      event.preventDefault(); input.interrupt(); userView = true;
+      if (event.ctrlKey || event.metaKey || !event.shiftKey) view.zoomAt(view.zoom * Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * .01), event.clientX - rect.left, event.clientY - rect.top);
+      else view.panBy(-event.deltaX, -event.deltaY);
+      redraw();
+    };
+    const contextMenu = (event: MouseEvent) => event.preventDefault();
+    // Two/three-finger taps undo/redo, ignoring palms near pen input.
+    let touchTap: { count: number; start: number; points: Map<number, [number, number]>; moved: boolean } | undefined;
+    const touchStart = (event: TouchEvent) => {
+      if (Date.now() - lastPenAt < 500) { touchTap = undefined; return; }
+      const fingers = [...event.touches].filter((touch) => (touch as Touch & { touchType?: string }).touchType !== 'stylus');
+      if (fingers.length >= 2) touchTap = { count: Math.max(touchTap?.count ?? 0, fingers.length), start: touchTap?.start ?? performance.now(),
+        points: new Map(fingers.map((touch) => [touch.identifier, [touch.clientX, touch.clientY]])), moved: touchTap?.moved ?? false };
+    };
+    const touchMove = (event: TouchEvent) => {
+      if (!touchTap) return;
+      for (const touch of event.touches) { const origin = touchTap.points.get(touch.identifier); if (origin && Math.hypot(touch.clientX - origin[0], touch.clientY - origin[1]) > 8) touchTap.moved = true; }
+    };
+    const touchEnd = (event: TouchEvent) => {
+      if (event.touches.length) return;
+      const tap = touchTap; touchTap = undefined;
+      if (!tap || tap.moved || performance.now() - tap.start >= 300 || Date.now() - lastPenAt < 500) return;
+      input.interrupt(false);
+      if (tap.count === 2) undo(); else if (tap.count === 3) redo();
+    };
+    const element = viewport!;
+    element.addEventListener('touchstart', touchStart, { passive: true }); element.addEventListener('touchmove', touchMove, { passive: true });
+    element.addEventListener('touchend', touchEnd, { passive: true });
+    element.addEventListener('contextmenu', contextMenu); element.addEventListener('wheel', wheel, { passive: false });
+    window.addEventListener('keydown', keys, true); window.addEventListener('keyup', release, true);
+    window.addEventListener('pointermove', move, { capture: true, passive: true }); window.addEventListener('pointerup', up, true); window.addEventListener('pointercancel', cancel, true);
+    window.addEventListener('blur', blur);
+    Object.assign(element, { visualEditor: editor, visualView: view });
+    return () => {
+      resize.disconnect(); off(); renderer?.destroy();
+      window.removeEventListener('keydown', keys, true); window.removeEventListener('keyup', release, true);
+      window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerup', up, true); window.removeEventListener('pointercancel', cancel, true);
+      window.removeEventListener('blur', blur);
+      element.removeEventListener('wheel', wheel); element.removeEventListener('contextmenu', contextMenu);
+      element.removeEventListener('touchstart', touchStart); element.removeEventListener('touchmove', touchMove); element.removeEventListener('touchend', touchEnd);
+    };
+  });
+  $effect(() => { if (locked) untrack(() => { input.interrupt(); finishTransform(); }); });
+
+  const selectionBox = $derived(read(selectionVersion, viewVersion, editor.floating?.box ?? selection?.rect));
+  const quad = $derived(read(selectionVersion, viewVersion, revision, transformTool ? editor.transform?.quad : undefined));
+  const transformStyle = $derived(read(viewVersion, `translate(${view.panX}px,${view.panY}px) scale(${view.zoom})`));
+  const handle = $derived(read(viewVersion, 7 / view.zoom));
+</script>
+
+{#snippet brushPanel(kind: 'brush' | 'eraser')}
+  {@const reference = kind === 'eraser' ? eraserRef : brushRef}
+  {@const current = kind === 'eraser' ? editor.currentEraser : editor.currentBrush}
+  <div class="tool-stream">
+    {#if kind === 'brush'}
+      <span class="pair"><span class="stream-label">pen size</span><NumberBox bind:value={penSize} min={1} max={300} step={1} width="4ch" label="pen size value" /></span>
+      <HorizontalSlider glide terminal bind:value={penSize} min={1} max={300} step={1} speed={40} label="pen size" />
+      <span class="pair"><span class="stream-label">opacity</span><NumberBox bind:value={penOpacity} min={1} max={100} step={1} width="4ch" label="brush opacity value" format={(value) => `${value}%`} /></span>
+      <HorizontalSlider glide terminal bind:value={penOpacity} min={1} max={100} step={1} speed={50} label="brush opacity" />
+      <span class="stream-break" aria-hidden="true"></span>
+      <ColorPalette glide value={color} palette={paletteColors} recent={openRecent} onchange={(value) => { if (value) editor.setState({ color: value }); }}
+        onpalettechange={(palette) => editor.setConfig({ palette })} />
+    {:else}
+      <span class="pair"><span class="stream-label">eraser size</span><NumberBox bind:value={eraserSize} min={1} max={500} step={1} width="4ch" label="eraser size value" /></span>
+      <HorizontalSlider glide terminal bind:value={eraserSize} min={1} max={500} step={1} speed={60} label="eraser size" />
+    {/if}
+    <span class="stream-break" aria-hidden="true"></span>
+    <span class="stream-label">{kind === 'brush' ? 'brush type' : 'eraser type'}: <strong>{shortName(current.name)}</strong></span>
+    {#each brushes.filter(({ brush }) => kind === 'eraser' ? brush.eraser : !brush.eraser).sort((a, b) => a.brush.name.localeCompare(b.brush.name, undefined, { numeric: true })) as item (item.reference)}
+      <Control glide terminal onclick={() => chooseBrush(kind, item.reference)} aria-pressed={item.reference === reference}>{shortName(item.brush.name)}</Control>
+    {/each}
+  </div>
+{/snippet}
+
+<svelte:window onpointerup={() => { if (transformTool && scaleStep !== 0) settleScale(); }} />
+<div class="sketch">
+  <div class="drawing-bar">
+    <div class="drawing-tools" role="group" aria-label="drawing toolbar">
+      {@render leading?.()}
+      <Control glide onclick={() => { void chooseTool('brush'); }} aria-pressed={tool === 'brush'} aria-label="brush" title="brush · choose again for settings"><ToolIcon name="brush" /></Control>
+      <Control glide onclick={() => { void chooseTool('eraser'); }} aria-pressed={tool === 'eraser'} aria-label="eraser" title="eraser · choose again for settings"><ToolIcon name="eraser" /></Control>
+      <Control onclick={() => { void chooseTool('lasso'); }} aria-pressed={tool === 'lasso'} aria-label="lasso"><ToolIcon name="lasso" /></Control>
+      <Control onclick={() => { void chooseTool('transform'); }} aria-pressed={tool === 'transform'} aria-label="transform"><ToolIcon name="transform" /></Control>
+      <!-- Never disabled: a control that gains or loses its shortcut would shift every shortcut after it. -->
+      <span class:unavailable={!canUndo || locked}><Control onclick={undo} aria-label="undo" title="undo (Ctrl+Z)"><ToolIcon name="undo" /></Control></span>
+      <span class:unavailable={!canRedo || locked}><Control onclick={redo} aria-label="redo" title="redo (Ctrl+Shift+Z)"><ToolIcon name="redo" /></Control></span>
+      <Control onclick={() => { void viewMenu?.enter(); }} aria-label="view" title="zoom and pan"><ToolIcon name="settings" /></Control>
+      {@render trailing?.()}
+      <!-- Contextual controls come last so they never move the shortcuts of the permanent tools. -->
+      {#if transformTool}
+        <span class="transform-slider"><span class="stream-label">rotate {rotation}°</span><HorizontalSlider glide terminal bind:value={rotation} min={-180} max={180} step={1} speed={90} label="rotate" /></span>
+        <span class="transform-slider" role="presentation" onpointerup={settleScale} onkeyup={settleScale} onpointercancel={settleScale}>
+          <span class="stream-label">scale ×{(2 ** scaleStep).toFixed(2)}</span><HorizontalSlider glide terminal bind:value={scaleStep} min={-1} max={1} step={0.01} speed={1} label="scale" />
+        </span>
+      {:else if selection && !locked}
+        <Control onclick={clearSelection}>clear</Control><Control onclick={() => editor.deselect()}>deselect</Control>
+      {/if}
+      <span class="visually-hidden" role="status">{notice}</span>
+    </div>
+
+    <SubKeyframe presentation="inline" label="view" showTrigger={false} enterTrigger={null} bind:this={viewMenu} class="drawing-menu">
+      {#snippet children()}
+        <div class="tool-stream">
+          <Control onclick={() => zoomBy(1 / 1.25)}>zoom out</Control>
+          <Control onclick={() => zoomBy(1.25)}>zoom in</Control>
+          <Control onclick={() => { void chooseTool('pan'); viewMenu?.exit(); }} aria-pressed={panTool}>pan</Control>
+          <Control onclick={fit}>fit canvas</Control>
+          <span class="stream-label">{editor.width} × {editor.height} px · {zoomText}</span>
+        </div>
+      {/snippet}
+    </SubKeyframe>
+    <SubKeyframe presentation="inline" label="brush settings" showTrigger={false} enterTrigger={null} bind:this={brushMenu} class="drawing-menu" closeOnOutside={false} onopen={() => openRecent = [...recentColors]}>
+      {#snippet children()}{@render brushPanel('brush')}{/snippet}
+    </SubKeyframe>
+    <SubKeyframe presentation="inline" label="eraser settings" showTrigger={false} enterTrigger={null} bind:this={eraserMenu} class="drawing-menu" closeOnOutside={false}>
+      {#snippet children()}{@render brushPanel('eraser')}{/snippet}
+    </SubKeyframe>
+  </div>
+
+  <div class="raster-viewport" class:locked bind:this={viewport} role="img" aria-label="sketch canvas" tabindex="-1"
+    onpointerdown={(event) => pointer(event, 'down')} onlostpointercapture={(event) => { if (!(event.buttons & 3) && !event.pressure) input.interrupt(); }}
+    data-revision={revision} data-tool={tool}>
+    <canvas class="visual-canvas" bind:this={canvas}></canvas>
+    <svg class="raster-selection" width="100%" height="100%" aria-hidden="true">
+      <g style:transform={transformStyle} style:transform-origin="0 0">
+        {#if trace.length}
+          <polygon class="ants-under" points={trace.map((p) => p.join(',')).join(' ')} vector-effect="non-scaling-stroke" />
+          <polygon class="ants" points={trace.map((p) => p.join(',')).join(' ')} vector-effect="non-scaling-stroke" />
+        {/if}
+        {#if quad}
+          {@const points = quad.map((p) => p.join(',')).join(' ')}
+          <polygon class="ants-under" {points} vector-effect="non-scaling-stroke" />
+          <polygon class="ants transform-outline" {points} vector-effect="non-scaling-stroke" />
+          {#each quad as corner, index}<rect class="handle" data-transform-handle={`corner:${index}`} x={corner[0] - handle} y={corner[1] - handle} width={handle * 2} height={handle * 2} vector-effect="non-scaling-stroke" />{/each}
+          {#each [0, 1, 2, 3] as edge}{@const mid = edgeMidpoint(quad, edge)}<circle class="handle" data-transform-handle={`edge:${edge}`} cx={mid[0]} cy={mid[1]} r={handle} vector-effect="non-scaling-stroke" />{/each}
+        {:else if selection && selectionBox}
+          {@const path = selection.path.map((p, i) => `${i ? 'L' : 'M'}${p[0]},${p[1]}`).join(' ') + 'Z'}
+          {#if !session}
+            <path class="ants-under" d={path} vector-effect="non-scaling-stroke" />
+            <path class="ants" d={path} vector-effect="non-scaling-stroke" />
+          {/if}
+          <rect class="selection-box" x={selectionBox.x} y={selectionBox.y} width={selectionBox.width} height={selectionBox.height} vector-effect="non-scaling-stroke" />
+          {#each ['nw', 'ne', 'sw', 'se'] as corner}<circle class="handle" data-raster-corner={corner} cx={corner.endsWith('w') ? selectionBox.x : selectionBox.x + selectionBox.width} cy={corner.startsWith('n') ? selectionBox.y : selectionBox.y + selectionBox.height} r={handle + 1} vector-effect="non-scaling-stroke" />{/each}
+        {/if}
+      </g>
+    </svg>
+  </div>
+</div>
+
+<style>
+  .sketch { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  .raster-viewport, .raster-viewport :global(*) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .raster-viewport { position: relative; flex: 1 1 auto; min-height: 160px; overflow: hidden; touch-action: none; overscroll-behavior: contain;
+    background: color-mix(in srgb, var(--primary) 8%, var(--background)); isolation: isolate; }
+  .raster-viewport.locked { opacity: .6; }
+  .unavailable { opacity: .4; }
+  .visual-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .raster-selection { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+  .ants-under { fill: none; stroke: #fff; stroke-width: 4px; stroke-opacity: .9; }
+  .ants { fill: rgb(28 126 214 / .08); stroke: #111; stroke-width: 2px; stroke-dasharray: 6 4; animation: ants .6s linear infinite; }
+  .transform-outline { stroke: #1c7ed6; fill: rgb(28 126 214 / .05); }
+  .selection-box { fill: none; stroke: #1c7ed6; stroke-width: 1.5px; }
+  .handle { fill: #fff; stroke: #1c7ed6; stroke-width: 2px; pointer-events: all; cursor: grab; }
+  @keyframes ants { to { stroke-dashoffset: -10; } }
+  @media (prefers-reduced-motion: reduce) { .ants { animation: none; } }
+</style>

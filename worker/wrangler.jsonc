@@ -1,0 +1,14 @@
+{
+  // Matchmaking + WebRTC signaling for chaos library. Game data never passes through here.
+  "name": "chaos-library-signal",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-11-01",
+  "durable_objects": { "bindings": [{ "name": "MATCHMAKER", "class_name": "Matchmaker" }] },
+  // SQLite-backed Durable Objects are available on the free plan.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Matchmaker"] }],
+  "vars": {
+    // Comma-separated origins allowed to connect. Empty allows any origin (handy for local testing).
+    "ALLOWED_ORIGINS": ""
+  }
+  // Secrets (set with `wrangler secret put`): TURN_KEY_ID, TURN_KEY_TOKEN — optional, enable Cloudflare TURN.
+}

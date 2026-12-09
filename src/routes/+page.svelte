@@ -1,0 +1,59 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { Keyflow, Document } from '@legitminh/keyflow';
+  import Home from '../lib/components/Home.svelte';
+  import Settings from '../lib/components/Settings.svelte';
+  import Lobby from '../lib/components/Lobby.svelte';
+  import Round from '../lib/components/Round.svelte';
+  import Reveal from '../lib/components/Reveal.svelte';
+  import Vote from '../lib/components/Vote.svelte';
+  import Results from '../lib/components/Results.svelte';
+  import { session } from '../lib/game/session.svelte';
+
+  type Screen = '#home' | '#settings' | '#lobby' | '#game';
+  const SCREENS: Screen[] = ['#home', '#settings', '#lobby', '#game'];
+  let hash = $state<Screen>(SCREENS.includes(location.hash as Screen) ? location.hash as Screen : '#home');
+  const inGame = $derived(session.status === 'joined' && !!session.shared && session.phase.name !== 'lobby');
+  // The game screen follows the session: it opens when a game starts and closes when it ends.
+  const screen = $derived<Screen>(inGame ? '#game' : hash === '#game' ? '#lobby' : hash);
+
+  function go(next: string) { if (location.hash !== next) location.hash = next; hash = next as Screen; }
+  $effect(() => { if (location.hash !== screen) history.replaceState(null, '', screen); });
+  // Leaving a lobby from the game lands back on the lobby page.
+  $effect(() => { if (session.status === 'idle' && hash === '#game') hash = '#lobby'; });
+
+  onMount(() => {
+    // Dev builds expose the session for testing in the console.
+    if (import.meta.env.DEV) Object.assign(window, { chaos: session });
+    const changed = () => { const next = location.hash as Screen; hash = SCREENS.includes(next) ? next : '#home'; };
+    addEventListener('hashchange', changed);
+    // Shared links: ?join=CODE
+    const params = new URLSearchParams(location.search), code = params.get('join');
+    if (code) {
+      history.replaceState(null, '', location.pathname + '#lobby');
+      hash = '#lobby';
+      void session.joinCode(code);
+    }
+    const unload = (event: BeforeUnloadEvent) => { if (inGame) { event.preventDefault(); event.returnValue = ''; } };
+    addEventListener('beforeunload', unload);
+    return () => { removeEventListener('hashchange', changed); removeEventListener('beforeunload', unload); };
+  });
+  const back = () => history.length > 1 && document.referrer === '' ? history.back() : go('#home');
+</script>
+
+<Keyflow options={{ storagePrefix: 'chaos-library:', keypathVisible: 'auto', themeId: 'system', minBox: 40, lockstep: false }}>
+  <Document scrollKeys={screen === '#game' && session.phase.name === 'round' && session.phase.kind === 'sketch' ? false : {}}>
+    <main class:game={screen === '#game'} aria-label="chaos library">
+      {#if screen === '#settings'}<Settings back={() => go('#home')} />
+      {:else if screen === '#lobby'}<Lobby back={() => go('#home')} />
+      {:else if screen === '#game'}
+        {@const phase = session.phase}
+        {#if phase.name === 'round'}
+          {#key `${phase.round}`}<Round round={phase.round} total={phase.total} kind={phase.kind} deadline={phase.deadline} />{/key}
+        {:else if phase.name === 'reveal'}<Reveal stream={phase.stream} step={phase.step} />
+        {:else if phase.name === 'vote'}{#key phase.category}<Vote category={phase.category} deadline={phase.deadline} />{/key}
+        {:else if phase.name === 'results'}<Results winners={phase.winners} />{/if}
+      {:else}<Home {go} />{/if}
+    </main>
+  </Document>
+</Keyflow>

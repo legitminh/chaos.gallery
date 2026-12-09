@@ -1,0 +1,40 @@
+<script lang="ts">
+  import { KeypathToggle, keypath_visibility, lockstep_scrolling, min_box, set_theme_id, state_theme, themes, type ThemeId } from '@legitminh/keyflow';
+  import Control from '../sketch/Control.svelte';
+
+  let { back }: { back: () => void } = $props();
+  const DEFAULT_BOX = 40;
+  const scale = (factor: number) => min_box.set(Math.min(96, Math.max(20, Math.round(min_box.value * factor))));
+  const themeIds: ThemeId[] = [...themes.map((_, index) => index), 'system'];
+</script>
+
+<div class="page">
+  <div class="toolbar"><Control keys="esc" onclick={back}>back</Control><h1>settings</h1></div>
+
+  <h2>theme</h2>
+  <div class="row">
+    {#each themeIds as id (id)}
+      <Control onclick={() => set_theme_id(id)} aria-pressed={state_theme.theme_id === id}>{id === 'system' ? 'system' : themes[id].name.toLowerCase()}{state_theme.theme_id === id ? ' ✓' : ''}</Control>
+    {/each}
+  </div>
+
+  <h2>shortcut labels</h2>
+  <div class="row"><KeypathToggle shown_label="shown · hide" hidden_label="hidden · show" /> <span class="muted">{keypath_visibility.visible ? 'shown' : 'hidden'}</span></div>
+
+  <h2>size</h2>
+  <div class="row">
+    <Control onclick={() => scale(0.75)}>× 0.75</Control>
+    <span class="stream-label">{min_box.value} px</span>
+    <Control onclick={() => scale(1.25)}>× 1.25</Control>
+    <Control onclick={() => min_box.set(DEFAULT_BOX)}>reset size</Control>
+  </div>
+
+  <h2>scrolling</h2>
+  <div class="row">
+    <Control onclick={() => lockstep_scrolling.set(false)} aria-pressed={!lockstep_scrolling.enabled}>native{!lockstep_scrolling.enabled ? ' ✓' : ''}</Control>
+    <Control onclick={() => lockstep_scrolling.set(true)} aria-pressed={lockstep_scrolling.enabled}>by page{lockstep_scrolling.enabled ? ' ✓' : ''}</Control>
+  </div>
+</div>
+
+<style>
+</style>
