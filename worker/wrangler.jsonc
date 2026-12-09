@@ -8,7 +8,7 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Matchmaker"] }],
   "vars": {
     // Comma-separated origins allowed to connect. Empty allows any origin (handy for local testing).
-    "ALLOWED_ORIGINS": ""
+    "ALLOWED_ORIGINS": "https://legitminh.com,https://chaos-library.pages.dev"
   }
   // Secrets (set with `wrangler secret put`): TURN_KEY_ID, TURN_KEY_TOKEN — optional, enable Cloudflare TURN.
 }
