@@ -151,7 +151,7 @@
       {#if loadError}<span class="notice">{loadError}</span>{/if}
     </div>
     {#if editor}
-      <SketchCanvas bind:this={canvas} {editor} locked={!editing}>
+      <SketchCanvas bind:this={canvas} {editor} locked={!editing} slots={settings.brushSlots}>
         {#snippet leading()}{@render leave()}{@render timer()}{/snippet}
         {#snippet trailing()}
           {#if !settings.test}

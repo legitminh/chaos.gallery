@@ -57,6 +57,8 @@ export interface Settings {
   test: boolean;
   /** Only joinable with the code or link: "join random" skips the lobby. */
   privateLobby: boolean;
+  /** Brush slots on every player's drawing toolbar, each its own color, type, size and opacity. */
+  brushSlots: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -65,7 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   canvasWidth: 4096, canvasHeight: 3072,
   wordChoices: 3, chooseSeconds: 15, drawSeconds: 80, showLength: true, revealSlope: 0, wordTags: ['noun', 'verb', 'adj'], language: 'en',
   pattern: 'alternate', firstKind: 'text', peekSeconds: 0, blind: false, addOn: 'off', animation: false, frameMs: 250,
-  bookend: false, icebreaker: false, teamSize: 1, speed: 'steady', test: false, privateLobby: false
+  bookend: false, icebreaker: false, teamSize: 1, speed: 'steady', test: false, privateLobby: false, brushSlots: 4
 };
 
 /** Modifier values every preset starts from. */
@@ -188,7 +190,9 @@ export type PeerMessage =
   | { t: 'frame'; turn: number; image: string }
   | { t: 'drawing'; turn: number; image?: string }
   /** Tag team: changed canvas tiles, for teammates. */
-  | { t: 'tiles'; round: number; data: string };
+  | { t: 'tiles'; round: number; data: string }
+  /** A player who isn't the host suggests a game type (a preset id) in the lobby. */
+  | { t: 'suggest'; preset: string };
 
 export type HostMessage =
   /** `now` is the host's clock at send time; peers use it to convert deadlines to their own clock. */

@@ -10,10 +10,14 @@
   import Control from './Control.svelte';
   import ToolIcon from './ToolIcon.svelte';
   import ColorPalette from './ColorPalette.svelte';
+  import SlotIcon from './SlotIcon.svelte';
+  import { brushSlotCount, loadBrushSlots, saveBrushSlots, type BrushSlot } from './brushSlots';
 
   type CanvasTool = 'brush' | 'eraser' | 'lasso' | 'pan' | 'transform';
-  let { editor: initialEditor, locked = false, leading, trailing }: {
+  let { editor: initialEditor, locked = false, slots: slotSetting, leading, trailing }: {
     editor: VisualEditor;
+    /** Brush slots on the toolbar (the host's setting; 1…8). */
+    slots?: number;
     /** After submitting: the drawing is kept but can't change until "edit". */
     locked?: boolean;
     /** Tool-stream items before and after the drawing tools (timer, leave, done). */
@@ -237,6 +241,36 @@
     editor.setState(kind === 'eraser' ? { eraser: reference, eraserSize: brush.size } : { brush: reference, brushSize: brush.size, brushOpacity: brush.opacity });
   }
 
+  // ------------------------------------------------------------------ brush slots
+  // Each slot is its own brush (color, type, size, opacity). The active slot follows every change to the
+  // brush, and choosing a slot puts its brush back.
+  const slotCount = $derived(brushSlotCount(slotSetting));
+  const storedSlots = loadBrushSlots();
+  let slots = $state<BrushSlot[]>(storedSlots.slots), activeSlot = $state(storedSlots.active);
+  function applySlot(index: number) {
+    const slot = slots[index], brush = slot.brush ? editor.brushes.get(slot.brush) : undefined;
+    const reference = brush && !brush.eraser ? slot.brush : undefined;
+    if (reference && brush && !editor.doc.brushes.includes(reference)) editor.addBrush(reference, brush, true);
+    editor.setState({ color: slot.color, brush: reference, brushSize: slot.size, brushOpacity: slot.opacity });
+  }
+  function chooseSlot(index: number) {
+    if (locked) return;
+    if (index !== activeSlot) {
+      input.interrupt(); activeSlot = index; applySlot(index); saveBrushSlots(slots, activeSlot);
+      if (tool === 'brush') { syncInputOptions(); return; }
+    }
+    // The chosen slot again opens its settings; from another tool it switches to the brush.
+    void chooseTool('brush');
+  }
+  // A lobby with fewer slots than the one chosen last time starts on the first.
+  untrack(() => { if (activeSlot >= slotCount) activeSlot = 0; applySlot(activeSlot); });
+  $effect(() => { void stateVersion; untrack(() => {
+    const state = editor.state, slot = slots[activeSlot];
+    const next: BrushSlot = { color: state.color, brush: state.brush, size: state.brushSize, opacity: state.brushOpacity };
+    if (slot.color === next.color && slot.brush === next.brush && slot.size === next.size && slot.opacity === next.opacity) return;
+    slots[activeSlot] = next; saveBrushSlots(slots, activeSlot);
+  }); });
+
   // ------------------------------------------------------------------ lifecycle
   onMount(() => {
     view.minimumVisible = min_box.value;
@@ -299,12 +333,25 @@
     window.addEventListener('keydown', keys, true); window.addEventListener('keyup', release, true);
     window.addEventListener('pointermove', move, { capture: true, passive: true }); window.addEventListener('pointerup', up, true); window.addEventListener('pointercancel', cancel, true);
     window.addEventListener('blur', blur);
+    // While drawing, nothing on the page highlights: no text or button selection, from strokes that run off the
+    // canvas, long presses or double taps. Text fields (the guess chat) keep theirs.
+    const typing = (target: EventTarget | null) => target instanceof Element && !!target.closest('input, textarea, [contenteditable="true"]');
+    const noSelect = (event: Event) => { if (!typing(event.target)) event.preventDefault(); };
+    const dropHighlight = () => {
+      const selected = document.getSelection();
+      if (selected && selected.rangeCount && !typing(selected.anchorNode instanceof Element ? selected.anchorNode : selected.anchorNode?.parentElement ?? null)) selected.removeAllRanges();
+    };
+    document.documentElement.classList.add('drawing');
+    document.addEventListener('selectstart', noSelect, true);
+    document.addEventListener('selectionchange', dropHighlight);
     Object.assign(element, { visualEditor: editor, visualView: view });
     return () => {
       resize.disconnect(); off(); renderer?.destroy();
       window.removeEventListener('keydown', keys, true); window.removeEventListener('keyup', release, true);
       window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerup', up, true); window.removeEventListener('pointercancel', cancel, true);
       window.removeEventListener('blur', blur);
+      document.documentElement.classList.remove('drawing');
+      document.removeEventListener('selectstart', noSelect, true); document.removeEventListener('selectionchange', dropHighlight);
       element.removeEventListener('wheel', wheel); element.removeEventListener('contextmenu', contextMenu);
       element.removeEventListener('touchstart', touchStart); element.removeEventListener('touchmove', touchMove); element.removeEventListener('touchend', touchEnd);
     };
@@ -346,7 +393,10 @@
   <div class="drawing-bar">
     <div class="drawing-tools" role="group" aria-label="drawing toolbar">
       {@render leading?.()}
-      <Control glide onclick={() => { void chooseTool('brush'); }} aria-pressed={tool === 'brush'} aria-label="brush" title="brush · choose again for settings"><ToolIcon name="brush" /></Control>
+      {#each slots.slice(0, slotCount) as slot, index (index)}
+        <Control glide onclick={() => chooseSlot(index)} aria-pressed={tool === 'brush' && activeSlot === index} aria-label={slotCount > 1 ? `brush ${index + 1}` : 'brush'}
+          title={`${slotCount > 1 ? `brush ${index + 1}` : 'brush'} · choose again for settings`}><SlotIcon color={slot.color} /></Control>
+      {/each}
       <Control glide onclick={() => { void chooseTool('eraser'); }} aria-pressed={tool === 'eraser'} aria-label="eraser" title="eraser · choose again for settings"><ToolIcon name="eraser" /></Control>
       <Control onclick={() => { void chooseTool('lasso'); }} aria-pressed={tool === 'lasso'} aria-label="lasso"><ToolIcon name="lasso" /></Control>
       <Control onclick={() => { void chooseTool('transform'); }} aria-pressed={tool === 'transform'} aria-label="transform"><ToolIcon name="transform" /></Control>

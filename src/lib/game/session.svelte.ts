@@ -8,7 +8,7 @@ import { Peer } from '../net/peer';
 import { profile, displayName } from '../profile.svelte';
 import { roundKind, roundSeconds, seatFor, streamFor, teamsOf, totalRounds } from './rules';
 import { pickQuestions } from './questions';
-import { DEFAULT_SETTINGS, entryKey, parseKey, type ChatLine, type Drawing, type Entry, type HostMessage, type PeerMessage, type Settings, type Shared, type VoteCategory, type Winner } from './types';
+import { DEFAULT_SETTINGS, PRESETS, entryKey, parseKey, type ChatLine, type Drawing, type Entry, type HostMessage, type PeerMessage, type Settings, type Shared, type VoteCategory, type Winner } from './types';
 import { MAX_IMAGE } from './images';
 import { chars, distance, normalize, pickWords } from './words';
 
@@ -21,6 +21,8 @@ const CONNECT_TIMEOUT = 20_000;
 const TURN_END_MS = 5000;
 const MAX_FRAME = 2_000_000;
 const MAX_CHAT = 200;
+/** How long a game type suggestion stays on the host's top bar. */
+const SUGGESTION_MS = 8000;
 const MAX_TILES = 8_000_000;
 /** Untimed rounds the host ends get this long for everyone to send what they have. */
 const END_ROUND_MS = 2500;
@@ -52,6 +54,9 @@ export class Session {
   /** Sent to the artist alone: the words to pick from, then the chosen word. */
   choices = $state<{ turn: number; words: string[] }>();
   word = $state<{ turn: number; word: string }>();
+  /** Host only: game types players suggested in the lobby, newest last; each fades after a while. */
+  suggestions = $state.raw<{ id: number; from: string; name: string; preset: string; label: string }[]>([]);
+  private suggestionSeq = 0;
   /** Host only: the current turn's secret, and words already played this game. */
   private secret?: { turn: number; words: string[]; word: string; reveal: number[] };
   private usedWords = new Set<string>();
@@ -310,6 +315,15 @@ export class Session {
         break;
       }
       case 'guess': this.onGuess(from, String(message.text ?? '')); break;
+      case 'suggest': {
+        const preset = PRESETS.find((item) => item.id === message.preset);
+        if (!preset || from === shared.hostId || shared.phase.name !== 'lobby') return;
+        // One suggestion per player on screen: a new one replaces theirs.
+        const id = ++this.suggestionSeq, name = this.player(from)?.name ?? 'a player';
+        this.suggestions = [...this.suggestions.filter((item) => item.from !== from), { id, from, name, preset: preset.id, label: preset.label }].slice(-4);
+        setTimeout(() => { this.suggestions = this.suggestions.filter((item) => item.id !== id); }, SUGGESTION_MS);
+        break;
+      }
       case 'frame': {
         const phase = shared.phase;
         if (phase.name !== 'draw' || phase.artist !== from || phase.turn !== message.turn) return;
@@ -342,6 +356,7 @@ export class Session {
   sendFrame(turn: number, image: string) { this.send({ t: 'frame', turn, image }); }
   sendDrawing(turn: number, image?: string) { this.send({ t: 'drawing', turn, image }); }
   sendTiles(round: number, data: string) { this.send({ t: 'tiles', round, data }); }
+  suggest(preset: string) { if (!this.isHost) this.send({ t: 'suggest', preset }); }
 
   /** A seat's name: the player, or the team's names. */
   seatName(seat: number, fallback?: string) {

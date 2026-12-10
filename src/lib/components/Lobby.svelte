@@ -9,6 +9,7 @@
   import { PRESETS, presetOf, applyPreset, type Preset, type AddOn, type Pattern, type Speed, type Settings } from '../game/types';
   import { LANGUAGES, WORD_TAGS, wordsFor, type WordTag } from '../game/words';
   import { MIN_SIDE, MAX_SIDE } from '../game/images';
+  import { brushSlotCount, MAX_BRUSH_SLOTS } from '../sketch/brushSlots';
 
   let { back }: { back: () => void } = $props();
   let asking = $state(false), code = $state(''), codeError = $state(''), copied = $state('');
@@ -49,6 +50,15 @@
       : { title: typeLabel, about: preset?.about ?? 'a custom mix of modifiers, listed below.', settings: $state.snapshot(settings) as Settings };
     guideOpen = true;
   }
+  /** The host switches to a game type; anyone else suggests it to the host. */
+  let suggested = $state(''), suggestedTimer: ReturnType<typeof setTimeout> | undefined;
+  function choosePreset(item: Preset) {
+    if (!settings) return;
+    if (host) { session.updateSettings(applyPreset(settings, item)); return; }
+    session.suggest(item.id);
+    suggested = item.label; clearTimeout(suggestedTimer);
+    suggestedTimer = setTimeout(() => suggested = '', 4000);
+  }
   const labelOf = <T,>(options: { id: T; label: string }[], current: T) => options.find((option) => option.id === current)?.label ?? String(current);
   const languageLabel = $derived(LANGUAGES.find((language) => language.id === settings?.language)?.label ?? settings?.language);
   const bankSize = $derived(settings ? wordsFor(settings.language, settings.wordTags).length : 0);
@@ -84,6 +94,12 @@
       <Control keys="esc" onclick={() => session.leave()}>leave lobby</Control>
       <h1>lobby</h1>
       <span class="spacer"></span>
+      {#if host}
+        <!-- Players' game type suggestions stream in here and fade. -->
+        <span class="suggestions" role="log" aria-live="polite" aria-label="suggestions">
+          {#each session.suggestions as item (item.id)}<span class="suggestion"><strong>{item.name}</strong> suggests {item.label}</span>{/each}
+        </span>
+      {/if}
       {#if !session.linked}<span class="notice" role="status">reconnecting…</span>{/if}
     </div>
 
@@ -115,27 +131,25 @@
     <div class="settings" class:readonly={!host}>
       <div class="row">
         <span class="stream-label">type</span>
-        {#if host}
-          <Control class="help" onclick={() => explain()} aria-label={`how ${typeLabel} works`} title={`how ${typeLabel} works`}><span class="help-mark" aria-hidden="true">?</span></Control>
-          <SubKeyframe label={`game type: ${typeLabel}`}>
-            {#snippet children(menu)}
-              <ul class="modes">
-                {#each PRESETS as item (item.id)}
-                  <li>
-                    <Control class="help" onclick={() => explain(item)} aria-label={`how ${item.label} works`} title={`how ${item.label} works`}><span class="help-mark" aria-hidden="true">?</span></Control>
-                    <span class="mode">
-                      <Control onclick={() => { session.updateSettings(applyPreset(settings, item)); menu.exit(); }} aria-pressed={item.id === preset?.id}>{item.label}{item.id === preset?.id ? ' ✓' : ''}</Control>
-                      <span class="muted mode-about">{item.about}</span>
-                    </span>
-                  </li>
-                {/each}
-              </ul>
-            {/snippet}
-          </SubKeyframe>
-        {:else}
-          <Control class="help" onclick={() => explain()} aria-label={`how ${typeLabel} works`} title={`how ${typeLabel} works`}><span class="help-mark" aria-hidden="true">?</span></Control>
-          <strong>{typeLabel}</strong>
-        {/if}
+        <Control class="help" onclick={() => explain()} aria-label={`how ${typeLabel} works`} title={`how ${typeLabel} works`}><span class="help-mark" aria-hidden="true">?</span></Control>
+        <!-- Everyone can browse the game types and their guides; a player who isn't the host suggests one instead. -->
+        <SubKeyframe label={`game type: ${typeLabel}`}>
+          {#snippet children(menu)}
+            {#if !host}<p class="muted">only the host changes the game. choose one to suggest it.</p>{/if}
+            <ul class="modes">
+              {#each PRESETS as item (item.id)}
+                <li>
+                  <Control class="help" onclick={() => explain(item)} aria-label={`how ${item.label} works`} title={`how ${item.label} works`}><span class="help-mark" aria-hidden="true">?</span></Control>
+                  <span class="mode">
+                    <Control onclick={() => { choosePreset(item); menu.exit(); }} aria-pressed={item.id === preset?.id}>{item.label}{item.id === preset?.id ? ' ✓' : ''}</Control>
+                    <span class="muted mode-about">{item.about}</span>
+                  </span>
+                </li>
+              {/each}
+            </ul>
+          {/snippet}
+        </SubKeyframe>
+        {#if suggested}<span class="muted" role="status">suggested {suggested} to the host.</span>{/if}
         <span class="muted">{preset?.about ?? 'a mix of the modifiers below.'}</span>
       </div>
       {#if !test}
@@ -276,6 +290,12 @@
           <Control onclick={() => session.updateSettings({ canvasWidth: 4096, canvasHeight: 3072 })}>reset canvas</Control>
         {:else}<strong>{settings.canvasWidth} × {settings.canvasHeight} px</strong>{/if}
       </div>
+      <div class="row">
+        <span class="stream-label">brush slots</span>
+        {#if host}<NumberBox value={brushSlotCount(settings.brushSlots)} min={1} max={MAX_BRUSH_SLOTS} step={1} width="3ch" label="brush slots" onchange={(value) => session.updateSettings({ brushSlots: brushSlotCount(value) })} />
+        {:else}<strong>{brushSlotCount(settings.brushSlots)}</strong>{/if}
+        <span class="muted">each slot keeps its own color, brush type, size and opacity</span>
+      </div>
     </div>
 
     <div class="row start">
@@ -302,6 +322,10 @@
 
 <style>
   .choices { margin-top: calc(var(--min-box) / 2); }
+  .suggestions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 1ch; min-width: 0; }
+  .suggestion { animation: suggestion 8s linear forwards; white-space: nowrap; }
+  @keyframes suggestion { 0% { opacity: 0; } 4%, 85% { opacity: 1; } 100% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .suggestion { animation: none; } }
   .code-row { display: flex; flex-wrap: wrap; align-items: center; gap: .3ch .8ch; margin: calc(var(--min-box) / 3) 0; }
   .code { font-size: calc(var(--min-box) * .8); font-weight: 700; letter-spacing: .12em; padding: 0 .4ch; border-radius: 6px;
     background: color-mix(in srgb, var(--accent) 25%, transparent); }

@@ -38,12 +38,19 @@ button:disabled { opacity: .4; }
   backdrop-filter: blur(6px); padding: 16px; }
 .overlay .card { background: var(--background); width: min(100%, calc(var(--min-box) * 14)); box-shadow: 0 20px 60px rgb(0 0 0 / .3); }
 
+/* While a drawing canvas is on screen nothing highlights (see SketchCanvas); text fields keep their selection. */
+html.drawing, html.drawing * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+html.drawing :is(input, textarea, [contenteditable="true"]) { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 /* Drawing toolbars, adapted from notework. */
 .drawing-bar { position: relative; flex: none; z-index: 4; font-size: calc(var(--min-box) * .8); line-height: var(--min-box); }
 .drawing-bar button { line-height: var(--min-box); }
 .drawing-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .4ch; border-bottom: 1px solid color-mix(in srgb, var(--tertiary) 50%, transparent); }
 .drawing-tools > * { flex: none; }
-.drawing-tools button[aria-pressed="true"], .drawing-menu button[aria-pressed="true"] { background: var(--primary); color: var(--background); }
+/* A chosen tool keeps its colors: only its Keyflow highlight gets stronger (the pressed-down tint). */
+:is(.drawing-tools, .drawing-menu) button[aria-pressed="true"] .button.colored .content { background-color: var(--shortcut-tint-active); }
+:is(.drawing-tools, .drawing-menu) button[aria-pressed="true"] .button.colored .pending_route { background-color: var(--shortcut-pending-active); }
+/* Without a shortcut (touch, or past the keypath limit) there is no tint to strengthen: add one. */
+:is(.drawing-tools, .drawing-menu) button[aria-pressed="true"] .button:not(.colored) .content { background-color: color-mix(in srgb, var(--primary) 18%, transparent); }
 .drawing-bar .drawing-menu.drawing-menu { position: absolute; top: 0; left: 0; right: 0; z-index: 10; }
 .drawing-bar .drawing-menu .subkeyframe-panel { width: 100%; box-sizing: border-box; overflow: auto; background: var(--background); border-bottom: 1px solid var(--tertiary); }
 .tool-stream { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .6ch; }

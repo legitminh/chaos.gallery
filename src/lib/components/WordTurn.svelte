@@ -112,7 +112,7 @@
         </div>
       </div>
     </div>
-    <SketchCanvas {editor}>
+    <SketchCanvas {editor} slots={shared.settings.brushSlots}>
       {#snippet leading()}{@render leave()}{@render timer()}{/snippet}
       {#snippet trailing()}<span class="muted status" role="status">{guessedCount}/{guessers.length} guessed</span>{@render turnLabel()}{/snippet}
     </SketchCanvas>
