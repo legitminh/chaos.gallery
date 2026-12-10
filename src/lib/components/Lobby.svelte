@@ -84,6 +84,11 @@
       <Control onclick={() => void copy(link, 'link')}>copy link</Control>
       <span role="status" class="muted">{copied}</span>
     </section>
+    <div class="row">
+      {#if host}<Control onclick={() => session.updateSettings({ privateLobby: !settings.privateLobby })} aria-pressed={settings.privateLobby}>private lobby: {settings.privateLobby ? 'on' : 'off'}</Control>
+      {:else}<span>private lobby: <strong>{settings.privateLobby ? 'on' : 'off'}</strong></span>{/if}
+      <span class="muted">{settings.privateLobby ? 'only players with the code or link can join.' : '“join random” can bring in anyone.'}</span>
+    </div>
 
     <h2>players · {shared.players.length}</h2>
     <ul class="players">

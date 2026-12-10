@@ -77,11 +77,11 @@ export class Session {
   ontiles?: (from: string, round: number, data: string) => void;
 
   // ------------------------------------------------------------------ lobby entry
-  async host() { await this.open({ t: 'host' }); }
+  async host() { await this.open({ t: 'host', isPublic: !savedSettings().privateLobby }); }
   async joinRandom() { await this.open({ t: 'join', random: true }); }
   async joinCode(code: string) { await this.open({ t: 'join', code: code.trim() }); }
 
-  private async open(request: { t: 'host' } | { t: 'join'; code?: string; random?: boolean }) {
+  private async open(request: { t: 'host'; isPublic?: boolean } | { t: 'join'; code?: string; random?: boolean }) {
     this.reset(); this.status = 'connecting';
     const signal = new SignalClient();
     this.signal = signal;
@@ -185,7 +185,7 @@ export class Session {
     if ('start' in phase) phase.start = this.local(phase.start);
     this.clockOffset = 0; this.linked = true;
     clearTimeout(this.connectTimer);
-    this.signal?.send({ t: 'open', open: phase.name === 'lobby' });
+    this.syncLobby(phase.name === 'lobby');
     // The old host kept the word secret; we may not know it, so a turn in progress ends here.
     if (phase.name === 'choose' || phase.name === 'draw') {
       const known = this.word?.turn === phase.turn ? this.word.word : '';
@@ -355,7 +355,13 @@ export class Session {
     if (!this.isHost || !this.shared) return;
     Object.assign(this.shared.settings, $state.snapshot(patch));
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.shared.settings)); } catch { /* unavailable */ }
+    if ('privateLobby' in patch) this.syncLobby(this.shared.phase.name === 'lobby');
     this.publish();
+  }
+
+  /** Host: tell matchmaking whether the lobby takes new players, and whether "join random" may pick it. */
+  private syncLobby(open: boolean) {
+    this.signal?.send({ t: 'open', open, isPublic: !this.shared?.settings.privateLobby });
   }
 
   start() {
@@ -369,7 +375,7 @@ export class Session {
     this.streams = shared.seats.map(() => new Array(total).fill(null));
     this.broadcast({ t: 'streams', streams: this.streams });
     shared.submitted = {}; shared.votes = {}; shared.tallies = {};
-    this.signal?.send({ t: 'open', open: false });
+    this.syncLobby(false);
     this.startRound(0);
   }
 
@@ -377,7 +383,7 @@ export class Session {
     if (!this.isHost || !this.shared) return;
     clearTimeout(this.timer); clearTimeout(this.hintTimer);
     this.shared.phase = { name: 'lobby' };
-    this.signal?.send({ t: 'open', open: true });
+    this.syncLobby(true);
     this.publish();
   }
 
@@ -513,7 +519,7 @@ export class Session {
     shared.guessed = {}; shared.submitted = {}; shared.votes = {}; shared.tallies = {};
     this.streams = []; this.usedWords.clear();
     this.broadcast({ t: 'gallery', drawings: [], reset: true }); this.gallery = []; this.chat = [];
-    this.signal?.send({ t: 'open', open: false });
+    this.syncLobby(false);
     this.startTurn(0);
   }
 

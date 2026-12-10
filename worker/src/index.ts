@@ -68,7 +68,8 @@ type ClientMessage =
   | { t: 'host'; isPublic?: boolean }
   | { t: 'join'; code?: string; random?: boolean }
   | { t: 'signal'; to: string; data: unknown }
-  | { t: 'open'; open: boolean }
+  /** `isPublic` (optional): whether "join random" may pick the lobby. */
+  | { t: 'open'; open: boolean; isPublic?: boolean }
   | { t: 'leave' };
 
 export class Matchmaker extends DurableObject<Env> {
@@ -120,7 +121,11 @@ export class Matchmaker extends DurableObject<Env> {
       }
       case 'open': {
         const lobby = self.code ? await this.load(self.code) : undefined;
-        if (lobby && lobby.host === self.id) { lobby.open = !!message.open; await this.save(lobby); }
+        if (lobby && lobby.host === self.id) {
+          lobby.open = !!message.open;
+          if (typeof message.isPublic === 'boolean') lobby.isPublic = message.isPublic;
+          await this.save(lobby);
+        }
         break;
       }
       case 'leave': await this.leave(ws, self); break;

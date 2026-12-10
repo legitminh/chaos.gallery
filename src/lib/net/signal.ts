@@ -17,7 +17,7 @@ export type ClientMessage =
   | { t: 'host'; isPublic?: boolean }
   | { t: 'join'; code?: string; random?: boolean }
   | { t: 'signal'; to: string; data: SignalData }
-  | { t: 'open'; open: boolean }
+  | { t: 'open'; open: boolean; isPublic?: boolean }
   | { t: 'leave' };
 
 export class SignalClient {

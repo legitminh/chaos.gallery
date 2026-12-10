@@ -55,6 +55,8 @@ export interface Settings {
   speed: Speed;
   /** Test: one untimed free drawing that lasts until the host exits. */
   test: boolean;
+  /** Only joinable with the code or link: "join random" skips the lobby. */
+  privateLobby: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -63,7 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
   canvasWidth: 4096, canvasHeight: 3072,
   wordChoices: 3, chooseSeconds: 15, drawSeconds: 80, showLength: true, revealSlope: 0, wordTags: ['noun', 'verb', 'adj'], language: 'en',
   pattern: 'alternate', firstKind: 'text', peekSeconds: 0, blind: false, addOn: 'off', animation: false, frameMs: 250,
-  bookend: false, icebreaker: false, teamSize: 1, speed: 'steady', test: false
+  bookend: false, icebreaker: false, teamSize: 1, speed: 'steady', test: false, privateLobby: false
 };
 
 /** Modifier values every preset starts from. */
