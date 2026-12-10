@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@legitminh/keyflow": "github:legitminh/keyflow#7a09693771d765fbac0a57c067c6f4776c27a512",
+    "@supabase/supabase-js": "^2.120.0",
     "fflate": "^0.8.3",
     "gifenc": "^1.0.3",
     "svelte": "^5.57.3",
