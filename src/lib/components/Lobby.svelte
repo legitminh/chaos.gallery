@@ -3,9 +3,10 @@
   import Control from '../sketch/Control.svelte';
   import Avatar from './Avatar.svelte';
   import Overlay from './Overlay.svelte';
+  import ModeGuide from './guide/ModeGuide.svelte';
   import { session } from '../game/session.svelte';
   import { totalRounds, seatCount, patternLabel, CODE_PATTERN } from '../game/rules';
-  import { PRESETS, presetOf, applyPreset, type AddOn, type Pattern, type Speed, type Settings } from '../game/types';
+  import { PRESETS, presetOf, applyPreset, type Preset, type AddOn, type Pattern, type Speed, type Settings } from '../game/types';
   import { LANGUAGES, WORD_TAGS, wordsFor, type WordTag } from '../game/words';
   import { MIN_SIDE, MAX_SIDE } from '../game/images';
 
@@ -40,6 +41,14 @@
   /** A choice menu in the house style: the current option carries a ✓. */
   const menu = <T,>(options: { id: T; label: string }[], current: T, key: keyof Settings) =>
     options.map((option) => ({ id: String(option.id), label: option.id === current ? `${option.label} ✓` : option.label, on_select: () => session.updateSettings({ [key]: option.id } as Partial<Settings>) }));
+  /** The mode guide: a preset from the menu, or the lobby's current settings. */
+  let guideOpen = $state(false), guide = $state<{ title: string; about: string; settings: Settings }>();
+  function explain(item?: Preset) {
+    if (!settings) return;
+    guide = item ? { title: item.label, about: item.about, settings: { ...$state.snapshot(settings), ...applyPreset($state.snapshot(settings), item) } as Settings }
+      : { title: typeLabel, about: preset?.about ?? 'a custom mix of modifiers, listed below.', settings: $state.snapshot(settings) as Settings };
+    guideOpen = true;
+  }
   const labelOf = <T,>(options: { id: T; label: string }[], current: T) => options.find((option) => option.id === current)?.label ?? String(current);
   const languageLabel = $derived(LANGUAGES.find((language) => language.id === settings?.language)?.label ?? settings?.language);
   const bankSize = $derived(settings ? wordsFor(settings.language, settings.wordTags).length : 0);
@@ -107,8 +116,26 @@
       <div class="row">
         <span class="stream-label">type</span>
         {#if host}
-          <SubKeyframe label={`game type: ${typeLabel}`} items={PRESETS.map((item) => ({ id: item.id, label: item.id === preset?.id ? `${item.label} ✓` : item.label, on_select: () => session.updateSettings(applyPreset(settings, item)) }))} />
-        {:else}<strong>{typeLabel}</strong>{/if}
+          <Control class="help" onclick={() => explain()} aria-label={`how ${typeLabel} works`} title={`how ${typeLabel} works`}><span class="help-mark" aria-hidden="true">?</span></Control>
+          <SubKeyframe label={`game type: ${typeLabel}`}>
+            {#snippet children(menu)}
+              <ul class="modes">
+                {#each PRESETS as item (item.id)}
+                  <li>
+                    <Control class="help" onclick={() => explain(item)} aria-label={`how ${item.label} works`} title={`how ${item.label} works`}><span class="help-mark" aria-hidden="true">?</span></Control>
+                    <span class="mode">
+                      <Control onclick={() => { session.updateSettings(applyPreset(settings, item)); menu.exit(); }} aria-pressed={item.id === preset?.id}>{item.label}{item.id === preset?.id ? ' ✓' : ''}</Control>
+                      <span class="muted mode-about">{item.about}</span>
+                    </span>
+                  </li>
+                {/each}
+              </ul>
+            {/snippet}
+          </SubKeyframe>
+        {:else}
+          <Control class="help" onclick={() => explain()} aria-label={`how ${typeLabel} works`} title={`how ${typeLabel} works`}><span class="help-mark" aria-hidden="true">?</span></Control>
+          <strong>{typeLabel}</strong>
+        {/if}
         <span class="muted">{preset?.about ?? 'a mix of the modifiers below.'}</span>
       </div>
       {#if !test}
@@ -259,6 +286,8 @@
   {/if}
 </div>
 
+{#if guide}<ModeGuide bind:open={guideOpen} title={guide.title} about={guide.about} settings={guide.settings} />{/if}
+
 <Overlay bind:open={asking} label="join with code">
   <h2>join with code</h2>
   <div class="row">
@@ -282,5 +311,14 @@
   .name { font-weight: 600; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tag { font-size: .8em; padding: 0 .5ch; border-radius: 4px; background: color-mix(in srgb, var(--accent) 35%, transparent); }
   .start { margin-top: calc(var(--min-box) / 2); }
+  .modes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: calc(var(--min-box) / 6); }
+  .modes li { display: flex; align-items: flex-start; gap: .6ch; }
+  .mode { display: flex; flex-direction: column; min-width: 0; }
+  .mode-about { font-size: .85em; padding-inline: .5ch; }
+  :global(.help) { flex: none; }
+  :global(.help button) { border-radius: 999px; white-space: nowrap; }
+  /* Keyflow wraps a button's shortcut and label when tight; keep the ? beside its shortcut. */
+  :global(.help .button) { flex-wrap: nowrap; }
+  .help-mark { display: inline-grid; place-items: center; width: 1.3em; height: 1.3em; border-radius: 50%; border: 2px solid currentColor; font-weight: 800; font-size: .85em; line-height: 1; }
   @keyframes pop { from { transform: scale(.7); opacity: 0; } }
 </style>
