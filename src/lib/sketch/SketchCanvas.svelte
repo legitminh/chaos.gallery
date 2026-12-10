@@ -6,12 +6,14 @@
   import { onMount, untrack, type Snippet } from 'svelte';
   import { get_input_frame, active_input_frame, min_box, SubKeyframe, HorizontalSlider, NumberBox, type SubKeyframeController } from '@legitminh/keyflow';
   import { CanvasRenderer, InputController, ViewTransform, fromPointerEvents, rotateQuad, scaleQuad, translateQuad, moveCorner, moveEdge, edgeMidpoint, quadCenter,
-    type VisualEditor, type Rect, type Quad } from 'visual.editor';
+    sanitizeBrush, KRITA_BASIC_PACK, type Brush, type VisualEditor, type Rect, type Quad } from 'visual.editor';
   import Control from './Control.svelte';
   import ToolIcon from './ToolIcon.svelte';
   import ColorPalette from './ColorPalette.svelte';
+  import BrushTypes from './BrushTypes.svelte';
+  import BrushConfigure from './BrushConfigure.svelte';
   import SlotIcon from './SlotIcon.svelte';
-  import { brushSlotCount, loadBrushSlots, saveBrushSlots, type BrushSlot } from './brushSlots';
+  import { brushSlotCount, loadBrushSlots, saveBrushSlots, loadPalette, savePalette, loadRecentColors, saveRecentColors, type BrushSlot } from './brushSlots';
 
   type CanvasTool = 'brush' | 'eraser' | 'lasso' | 'pan' | 'transform';
   let { editor: initialEditor, locked = false, slots: slotSetting, leading, trailing }: {
@@ -25,6 +27,8 @@
   } = $props();
   /** The canvas is made for one drawing; a new drawing mounts a new canvas. */
   const editor = untrack(() => initialEditor);
+  // The built-in brush types (the Krita basic pack), offered on the brush panel; not saved with the drawing.
+  for (const brush of KRITA_BASIC_PACK) if (!editor.brushes.has(`builtin:${brush.name}`)) editor.addBrush(`builtin:${brush.name}`, brush, false);
 
   const frame = get_input_frame();
   const view = new ViewTransform(editor.width, editor.height);
@@ -44,10 +48,12 @@
   const tool = $derived(read(stateVersion, panTool ? 'pan' : transformTool ? 'transform' : editor.state.tool) as CanvasTool);
   const selection = $derived(read(selectionVersion, editor.selection));
   const session = $derived(read(selectionVersion, revision, editor.transform));
-  const color = $derived(read(stateVersion, editor.state.color));
+  // The palette and recent colors are kept on this device (the same in every drawing), not in the drawing.
+  editor.setConfig({ palette: loadPalette() });
+  editor.setState({ recentColors: loadRecentColors() });
   const paletteColors = $derived(read(stateVersion, [...editor.doc.config.palette]));
   const recentColors = $derived(read(stateVersion, [...editor.state.recentColors]));
-  let openRecent = $state<string[]>([]);
+  $effect(() => { const recent = recentColors; untrack(() => saveRecentColors(recent)); });
   const canUndo = $derived(read(revision, selectionVersion, editor.canUndo)), canRedo = $derived(read(revision, selectionVersion, editor.canRedo));
   const zoomText = $derived(read(viewVersion, `${Math.round(view.zoom * 100)}%`));
 
@@ -232,6 +238,16 @@
   $effect(() => { const size = eraserSize; untrack(() => { if (size !== editor.brushSize('eraser')) editor.setState({ eraserSize: size }); }); });
   $effect(() => { const value = penOpacity / 100; untrack(() => { if (Math.abs(value - (editor.state.brushOpacity ?? editor.currentBrush.opacity)) > 1e-6) editor.setState({ brushOpacity: value }); }); });
   const brushes = $derived(read(stateVersion, [...editor.brushes].map(([reference, brush]) => ({ reference, brush }))));
+  const currentBrush = $derived(read(stateVersion, editor.currentBrush)), currentEraser = $derived(read(stateVersion, editor.currentEraser));
+  const brushTypes = (kind: 'brush' | 'eraser') => brushes.filter(({ brush }) => kind === 'eraser' ? brush.eraser : !brush.eraser)
+    .sort((a, b) => a.brush.name.localeCompare(b.brush.name, undefined, { numeric: true })).map(({ reference, brush }) => ({ reference, name: shortName(brush.name) }));
+  /** Brush settings ("configure") edit an in-memory copy of the brush for this drawing. */
+  function editBrush(kind: 'brush' | 'eraser', patch: Partial<Brush>) {
+    const current = kind === 'eraser' ? editor.currentEraser : editor.currentBrush;
+    let reference = kind === 'eraser' ? editor.state.eraser : editor.state.brush;
+    if (!reference) { reference = `builtin:${current.name}`; editor.setState(kind === 'eraser' ? { eraser: reference } : { brush: reference }); }
+    editor.addBrush(reference, sanitizeBrush({ ...current, ...patch }), editor.doc.brushes.includes(reference));
+  }
   const brushRef = $derived(read(stateVersion, editor.state.brush)), eraserRef = $derived(read(stateVersion, editor.state.eraser));
   const shortName = (name: string) => name.replace(/^[a-z]\)\s*/, '');
   function chooseBrush(kind: 'brush' | 'eraser', reference: string) {
@@ -247,11 +263,24 @@
   const slotCount = $derived(brushSlotCount(slotSetting));
   const storedSlots = loadBrushSlots();
   let slots = $state<BrushSlot[]>(storedSlots.slots), activeSlot = $state(storedSlots.active);
+  /** Each slot uses a palette slot (always one), so editing a palette color changes every slot on it. */
+  const paletteOf = (index: number) => slots[index].palette ?? index;
+  const selectedPalette = $derived(paletteOf(activeSlot));
   function applySlot(index: number) {
     const slot = slots[index], brush = slot.brush ? editor.brushes.get(slot.brush) : undefined;
     const reference = brush && !brush.eraser ? slot.brush : undefined;
     if (reference && brush && !editor.doc.brushes.includes(reference)) editor.addBrush(reference, brush, true);
-    editor.setState({ color: slot.color, brush: reference, brushSize: slot.size, brushOpacity: slot.opacity });
+    editor.setState({ color: editor.doc.config.palette[paletteOf(index)] ?? slot.color, brush: reference, brushSize: slot.size, brushOpacity: slot.opacity });
+  }
+  function selectPalette(index: number) {
+    slots[activeSlot] = { ...slots[activeSlot], palette: index }; saveBrushSlots(slots, activeSlot);
+    editor.setState({ color: editor.doc.config.palette[index] });
+  }
+  /** The color setter: the selected palette slot takes the color, and so does the brush. */
+  function setPaletteColor(value: string) {
+    const palette = [...editor.doc.config.palette]; palette[selectedPalette] = value;
+    editor.setConfig({ palette }); savePalette(palette);
+    editor.setState({ color: value });
   }
   function chooseSlot(index: number) {
     if (locked) return;
@@ -266,7 +295,7 @@
   untrack(() => { if (activeSlot >= slotCount) activeSlot = 0; applySlot(activeSlot); });
   $effect(() => { void stateVersion; untrack(() => {
     const state = editor.state, slot = slots[activeSlot];
-    const next: BrushSlot = { color: state.color, brush: state.brush, size: state.brushSize, opacity: state.brushOpacity };
+    const next: BrushSlot = { color: state.color, palette: slot.palette, brush: state.brush, size: state.brushSize, opacity: state.brushOpacity };
     if (slot.color === next.color && slot.brush === next.brush && slot.size === next.size && slot.opacity === next.opacity) return;
     slots[activeSlot] = next; saveBrushSlots(slots, activeSlot);
   }); });
@@ -366,25 +395,24 @@
 
 {#snippet brushPanel(kind: 'brush' | 'eraser')}
   {@const reference = kind === 'eraser' ? eraserRef : brushRef}
-  {@const current = kind === 'eraser' ? editor.currentEraser : editor.currentBrush}
+  {@const current = kind === 'eraser' ? currentEraser : currentBrush}
+  <!-- size and opacity · palette and recent · color setter · brush types · (indented) configure -->
   <div class="tool-stream">
     {#if kind === 'brush'}
-      <span class="pair"><span class="stream-label">pen size</span><NumberBox bind:value={penSize} min={1} max={300} step={1} width="4ch" label="pen size value" /></span>
+      <span class="pair"><span class="stream-label">pen size</span><NumberBox autoSelectAllContent bind:value={penSize} min={1} max={300} step={1} width="4ch" label="pen size value" /></span>
       <HorizontalSlider glide terminal bind:value={penSize} min={1} max={300} step={1} speed={40} label="pen size" />
-      <span class="pair"><span class="stream-label">opacity</span><NumberBox bind:value={penOpacity} min={1} max={100} step={1} width="4ch" label="brush opacity value" format={(value) => `${value}%`} /></span>
+      <span class="pair"><span class="stream-label">opacity</span><NumberBox autoSelectAllContent bind:value={penOpacity} min={1} max={100} step={1} width="4ch" label="brush opacity value" format={(value) => `${value}%`} /></span>
       <HorizontalSlider glide terminal bind:value={penOpacity} min={1} max={100} step={1} speed={50} label="brush opacity" />
       <span class="stream-break" aria-hidden="true"></span>
-      <ColorPalette glide value={color} palette={paletteColors} recent={openRecent} onchange={(value) => { if (value) editor.setState({ color: value }); }}
-        onpalettechange={(palette) => editor.setConfig({ palette })} />
+      <ColorPalette glide palette={paletteColors} selected={selectedPalette} recent={recentColors} onselect={selectPalette} onset={setPaletteColor} />
     {:else}
-      <span class="pair"><span class="stream-label">eraser size</span><NumberBox bind:value={eraserSize} min={1} max={500} step={1} width="4ch" label="eraser size value" /></span>
+      <span class="pair"><span class="stream-label">eraser size</span><NumberBox autoSelectAllContent bind:value={eraserSize} min={1} max={500} step={1} width="4ch" label="eraser size value" /></span>
       <HorizontalSlider glide terminal bind:value={eraserSize} min={1} max={500} step={1} speed={60} label="eraser size" />
     {/if}
     <span class="stream-break" aria-hidden="true"></span>
-    <span class="stream-label">{kind === 'brush' ? 'brush type' : 'eraser type'}: <strong>{shortName(current.name)}</strong></span>
-    {#each brushes.filter(({ brush }) => kind === 'eraser' ? brush.eraser : !brush.eraser).sort((a, b) => a.brush.name.localeCompare(b.brush.name, undefined, { numeric: true })) as item (item.reference)}
-      <Control glide terminal onclick={() => chooseBrush(kind, item.reference)} aria-pressed={item.reference === reference}>{shortName(item.brush.name)}</Control>
-    {/each}
+    <BrushTypes {kind} types={brushTypes(kind)} current={reference ?? brushTypes(kind).find((type) => type.name === shortName(current.name))?.reference}
+      onchoose={(next) => chooseBrush(kind, next)} />
+    <BrushConfigure brush={current} name={shortName(current.name)} onedit={(patch) => editBrush(kind, patch)} />
   </div>
 {/snippet}
 
@@ -394,8 +422,9 @@
     <div class="drawing-tools" role="group" aria-label="drawing toolbar">
       {@render leading?.()}
       {#each slots.slice(0, slotCount) as slot, index (index)}
+        {@const slotColor = paletteColors[slot.palette ?? index] ?? slot.color}
         <Control glide onclick={() => chooseSlot(index)} aria-pressed={tool === 'brush' && activeSlot === index} aria-label={slotCount > 1 ? `brush ${index + 1}` : 'brush'}
-          title={`${slotCount > 1 ? `brush ${index + 1}` : 'brush'} · choose again for settings`}><SlotIcon color={slot.color} /></Control>
+          title={`${slotCount > 1 ? `brush ${index + 1}` : 'brush'} · choose again for settings`}><SlotIcon color={slotColor} /></Control>
       {/each}
       <Control glide onclick={() => { void chooseTool('eraser'); }} aria-pressed={tool === 'eraser'} aria-label="eraser" title="eraser · choose again for settings"><ToolIcon name="eraser" /></Control>
       <Control onclick={() => { void chooseTool('lasso'); }} aria-pressed={tool === 'lasso'} aria-label="lasso"><ToolIcon name="lasso" /></Control>
@@ -428,7 +457,7 @@
         </div>
       {/snippet}
     </SubKeyframe>
-    <SubKeyframe presentation="inline" label="brush settings" showTrigger={false} enterTrigger={null} bind:this={brushMenu} class="drawing-menu" closeOnOutside={false} onopen={() => openRecent = [...recentColors]}>
+    <SubKeyframe presentation="inline" label="brush settings" showTrigger={false} enterTrigger={null} bind:this={brushMenu} class="drawing-menu" closeOnOutside={false}>
       {#snippet children()}{@render brushPanel('brush')}{/snippet}
     </SubKeyframe>
     <SubKeyframe presentation="inline" label="eraser settings" showTrigger={false} enterTrigger={null} bind:this={eraserMenu} class="drawing-menu" closeOnOutside={false}>
