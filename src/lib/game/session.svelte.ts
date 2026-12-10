@@ -6,7 +6,8 @@
 import { SignalClient, type ServerMessage, type SignalData } from '../net/signal';
 import { Peer } from '../net/peer';
 import { profile, displayName } from '../profile.svelte';
-import { roundKind, roundSeconds, seatFor, streamFor, totalRounds } from './rules';
+import { roundKind, roundSeconds, seatFor, streamFor, teamsOf, totalRounds } from './rules';
+import { pickQuestions } from './questions';
 import { DEFAULT_SETTINGS, entryKey, parseKey, type ChatLine, type Drawing, type Entry, type HostMessage, type PeerMessage, type Settings, type Shared, type VoteCategory, type Winner } from './types';
 import { MAX_IMAGE } from './images';
 import { chars, distance, normalize, pickWords } from './words';
@@ -20,6 +21,9 @@ const CONNECT_TIMEOUT = 20_000;
 const TURN_END_MS = 5000;
 const MAX_FRAME = 2_000_000;
 const MAX_CHAT = 200;
+const MAX_TILES = 8_000_000;
+/** Untimed rounds the host ends get this long for everyone to send what they have. */
+const END_ROUND_MS = 2500;
 
 const ERRORS: Record<string, string> = {
   'no-lobby': 'no open lobby right now. host one?',
@@ -65,7 +69,12 @@ export class Session {
   /** A host-clock time on our clock. */
   local(time: number) { return time - this.clockOffset; }
   player(id: string) { return this.shared?.players.find((player) => player.id === id); }
-  seat(id = this.selfId) { return this.shared?.order.indexOf(id) ?? -1; }
+  /** Sequential games: the seat (player or team) of a player. */
+  seat(id = this.selfId) { return this.shared?.seats?.findIndex((team) => team.includes(id)) ?? -1; }
+  /** Teammates of a player (themself included). */
+  team(id = this.selfId) { const seat = this.seat(id); return seat >= 0 ? this.shared!.seats![seat] : [id]; }
+  /** Tag team: a teammate's changed tiles, for the canvas that is open. */
+  ontiles?: (from: string, round: number, data: string) => void;
 
   // ------------------------------------------------------------------ lobby entry
   async host() { await this.open({ t: 'host' }); }
@@ -172,8 +181,8 @@ export class Session {
   private becomeHost() {
     const shared = this.shared!;
     const phase = shared.phase;
-    if ('deadline' in phase) phase.deadline = this.local(phase.deadline);
-    if (phase.name === 'draw') phase.start = this.local(phase.start);
+    if ('deadline' in phase && phase.deadline) phase.deadline = this.local(phase.deadline);
+    if ('start' in phase) phase.start = this.local(phase.start);
     this.clockOffset = 0; this.linked = true;
     clearTimeout(this.connectTimer);
     this.signal?.send({ t: 'open', open: phase.name === 'lobby' });
@@ -201,6 +210,7 @@ export class Session {
       case 'choices': this.choices = { turn: message.turn, words: message.words.map(String) }; break;
       case 'word': this.word = { turn: message.turn, word: String(message.word) }; break;
       case 'frame': this.frame = { turn: message.turn, image: message.image }; break;
+      case 'tiles': this.ontiles?.(message.from, message.round, message.data); break;
       case 'chat': this.chat = [...this.chat, message.line].slice(-MAX_CHAT); break;
       case 'gallery':
         if (message.reset) { this.gallery = []; this.chat = []; }
@@ -261,16 +271,19 @@ export class Session {
       case 'submit': {
         const phase = shared.phase;
         if (phase.name !== 'round' || message.round !== phase.round) return;
-        const seat = shared.order.indexOf(from);
+        const seat = this.seat(from), seats = shared.seats ?? [];
         if (seat < 0) return;
-        const stream = streamFor(seat, phase.round, shared.order.length);
-        const entry: Entry = { kind: phase.kind, author: from, authorName: this.player(from)?.name ?? 'anonymous' };
+        const stream = streamFor(seat, phase.round, seats.length, shared.settings, phase.total);
+        const entry: Entry = { kind: phase.kind, author: from, authorName: this.seatName(seat, from) };
+        if (seats[seat].length > 1) entry.team = [...seats[seat]];
+        if (phase.round === 0 && shared.questions?.[stream]) entry.question = shared.questions[stream];
         if (phase.kind === 'text') entry.text = String(message.entry.text ?? '').slice(0, 200);
         else if (typeof message.entry.image === 'string' && message.entry.image.startsWith('data:image/') && message.entry.image.length < MAX_IMAGE) entry.image = message.entry.image;
         if (!entry.text && !entry.image) entry.skipped = true;
         this.storeEntry(stream, phase.round, entry);
         this.broadcast({ t: 'entry', stream, round: phase.round, entry });
-        shared.submitted[from] = phase.round;
+        // A teammate's submission counts for the whole team (the latest one is kept).
+        for (const id of seats[seat]) shared.submitted[id] = phase.round;
         this.publish(); this.checkProgress();
         break;
       }
@@ -278,7 +291,7 @@ export class Session {
         const phase = shared.phase;
         if (phase.name !== 'vote' || phase.category !== message.category) return;
         const entry = this.entry(message.key);
-        if (!entry || entry.skipped || entry.author === from || entry.kind !== (phase.category === 'art' ? 'sketch' : 'text')) return;
+        if (!entry || entry.skipped || entry.author === from || entry.team?.includes(from) || entry.kind !== (phase.category === 'art' ? 'sketch' : 'text')) return;
         shared.votes[from] = message.key;
         this.publish(); this.checkProgress();
         break;
@@ -288,6 +301,12 @@ export class Session {
         if (phase.name !== 'choose' || phase.artist !== from || phase.turn !== message.turn || !secret) return;
         const word = secret.words[Math.floor(Number(message.index))];
         if (word) this.beginDraw(word);
+        break;
+      }
+      case 'tiles': {
+        const phase = shared.phase;
+        if (phase.name !== 'round' || phase.round !== message.round || typeof message.data !== 'string' || message.data.length > MAX_TILES) return;
+        for (const id of this.team(from)) if (id !== from) this.sendTo(id, { t: 'tiles', round: message.round, from, data: message.data });
         break;
       }
       case 'guess': this.onGuess(from, String(message.text ?? '')); break;
@@ -322,6 +341,14 @@ export class Session {
   guess(text: string) { const value = text.trim().slice(0, 100); if (value) this.send({ t: 'guess', text: value }); }
   sendFrame(turn: number, image: string) { this.send({ t: 'frame', turn, image }); }
   sendDrawing(turn: number, image?: string) { this.send({ t: 'drawing', turn, image }); }
+  sendTiles(round: number, data: string) { this.send({ t: 'tiles', round, data }); }
+
+  /** A seat's name: the player, or the team's names. */
+  seatName(seat: number, fallback?: string) {
+    const ids = this.shared?.seats?.[seat] ?? (fallback ? [fallback] : []);
+    const names = ids.map((id) => this.player(id)?.name ?? this.streams.flat().find((entry) => entry?.author === id)?.authorName ?? 'someone who left');
+    return names.join(' & ') || 'someone who left';
+  }
 
   // ------------------------------------------------------------------ host actions
   updateSettings(patch: Partial<Settings>) {
@@ -336,8 +363,10 @@ export class Session {
     if (!this.isHost || !shared) return;
     shared.order = shared.players.map((player) => player.id);
     if (shared.settings.type === 'words') { this.startWords(); return; }
+    shared.seats = teamsOf(shared.order, shared.settings.teamSize);
+    shared.questions = shared.settings.icebreaker ? pickQuestions(shared.seats.length) : undefined;
     const total = totalRounds(shared.settings, shared.order.length);
-    this.streams = shared.order.map(() => new Array(total).fill(null));
+    this.streams = shared.seats.map(() => new Array(total).fill(null));
     this.broadcast({ t: 'streams', streams: this.streams });
     shared.submitted = {}; shared.votes = {}; shared.tallies = {};
     this.signal?.send({ t: 'open', open: false });
@@ -353,8 +382,19 @@ export class Session {
   }
 
   private startRound(round: number) {
-    const shared = this.shared!, kind = roundKind(round);
-    shared.phase = { name: 'round', round, total: totalRounds(shared.settings, shared.order.length), kind, deadline: Date.now() + roundSeconds(shared.settings, kind) * 1000 };
+    const shared = this.shared!, settings = shared.settings, total = totalRounds(settings, shared.order.length), kind = roundKind(settings, round, total), now = Date.now();
+    const deadline = settings.speed === 'host' ? 0 : now + roundSeconds(settings, kind, round, total) * 1000;
+    shared.phase = { name: 'round', round, total, kind, start: now, deadline };
+    this.publish(); this.schedule();
+  }
+
+  /** Host: end an untimed round (everyone gets a moment to send what they have). */
+  endRound() {
+    const shared = this.shared, phase = shared?.phase;
+    if (!this.isHost || phase?.name !== 'round') return;
+    const deadline = Date.now() + END_ROUND_MS;
+    if (phase.deadline && phase.deadline <= deadline) return;
+    phase.deadline = deadline;
     this.publish(); this.schedule();
   }
 
@@ -364,11 +404,12 @@ export class Session {
   private finishRound() {
     const shared = this.shared!, phase = shared.phase;
     if (phase.name !== 'round') return;
-    const seats = shared.order.length;
+    const seats = shared.seats?.length ?? 0;
     for (let stream = 0; stream < seats; stream++) {
       if (this.streams[stream]?.[phase.round]) continue;
-      const author = shared.order[seatFor(stream, phase.round, seats)];
-      const entry: Entry = { kind: phase.kind, author, authorName: this.player(author)?.name ?? 'someone who left', skipped: true };
+      const seat = seatFor(stream, phase.round, seats, shared.settings, phase.total), author = shared.seats![seat][0];
+      const entry: Entry = { kind: phase.kind, author, authorName: this.seatName(seat), skipped: true };
+      if (shared.seats![seat].length > 1) entry.team = [...shared.seats![seat]];
       this.storeEntry(stream, phase.round, entry);
       this.broadcast({ t: 'entry', stream, round: phase.round, entry });
     }
@@ -445,7 +486,7 @@ export class Session {
     } else if (phase.name === 'round' && present.every((id) => shared.submitted[id] === phase.round)) this.finishRound();
     else if (phase.name === 'vote') {
       const kind = phase.category === 'art' ? 'sketch' : 'text';
-      const voters = shared.players.filter((player) => this.candidates(phase.category).some((key) => { const entry = this.entry(key); return entry?.kind === kind && entry.author !== player.id; }));
+      const voters = shared.players.filter((player) => this.candidates(phase.category).some((key) => { const entry = this.entry(key); return entry?.kind === kind && entry.author !== player.id && !entry.team?.includes(player.id); }));
       if (voters.every((player) => shared.votes[player.id])) this.finishVote();
     }
   }
@@ -454,6 +495,7 @@ export class Session {
     clearTimeout(this.timer);
     const phase = this.shared?.phase;
     if (!this.isHost || !phase) return;
+    if (phase.name === 'round' && !phase.deadline) return;
     if (phase.name === 'round') this.timer = setTimeout(() => this.finishRound(), Math.max(0, phase.deadline - Date.now()) + ROUND_GRACE);
     else if (phase.name === 'vote') this.timer = setTimeout(() => this.finishVote(), Math.max(0, phase.deadline - Date.now()) + VOTE_GRACE);
     else if (phase.name === 'choose') this.timer = setTimeout(() => {

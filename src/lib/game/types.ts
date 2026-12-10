@@ -3,7 +3,13 @@
 import type { Language, WordTag } from './words';
 
 export type GameType = 'sequential' | 'words';
-export const GAME_TYPES: { id: GameType; label: string }[] = [{ id: 'sequential', label: 'sequential' }, { id: 'words', label: 'guess the word' }];
+
+/** Which kind each chain round is: text and sketch in turn, sketches after the first round, or text only. */
+export type Pattern = 'alternate' | 'sketches' | 'texts';
+/** Sketch rounds that build on the stream's last sketch: draw on top of it, or fill a blanked-out part of it. */
+export type AddOn = 'off' | 'continue' | 'gap';
+/** How round timers change over a game; `host` has no timer, the host ends each round. */
+export type Speed = 'steady' | 'faster' | 'slower' | 'host';
 
 export interface Settings {
   type: GameType;
@@ -29,14 +35,71 @@ export interface Settings {
   revealSlope: number;
   wordTags: WordTag[];
   language: Language;
+  /** Chain modifiers (sequential games). */
+  pattern: Pattern;
+  firstKind: EntryKind;
+  /** Show what came before for this many seconds only (0: the whole round). */
+  peekSeconds: number;
+  /** Strokes stay hidden while drawing. */
+  blind: boolean;
+  addOn: AddOn;
+  /** Each sketch is the next frame: onion skin of the last one, played back as a flipbook. */
+  animation: boolean;
+  frameMs: number;
+  /** The starter also writes the stream's last line. */
+  bookend: boolean;
+  /** The first round answers a question instead of a blank prompt. */
+  icebreaker: boolean;
+  /** Players per team sharing one canvas and one seat (1: everyone alone, 0: one team). */
+  teamSize: number;
+  speed: Speed;
+  /** Test: one untimed free drawing that lasts until the host exits. */
+  test: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   type: 'sequential', rounds: 1, perPlayer: true, textSeconds: 60, sketchSeconds: 120,
   voteArt: true, voteArtSeconds: 22.5, votePrompt: true, votePromptSeconds: 22.5,
   canvasWidth: 4096, canvasHeight: 3072,
-  wordChoices: 3, chooseSeconds: 15, drawSeconds: 80, showLength: true, revealSlope: 0, wordTags: ['noun', 'verb', 'adj'], language: 'en'
+  wordChoices: 3, chooseSeconds: 15, drawSeconds: 80, showLength: true, revealSlope: 0, wordTags: ['noun', 'verb', 'adj'], language: 'en',
+  pattern: 'alternate', firstKind: 'text', peekSeconds: 0, blind: false, addOn: 'off', animation: false, frameMs: 250,
+  bookend: false, icebreaker: false, teamSize: 1, speed: 'steady', test: false
 };
+
+/** Modifier values every preset starts from. */
+const PLAIN: Partial<Settings> = { type: 'sequential', pattern: 'alternate', firstKind: 'text', peekSeconds: 0, blind: false, addOn: 'off', animation: false, bookend: false, icebreaker: false, teamSize: 1, test: false };
+
+/** Game modes in the lobby: each is a set of settings the host can keep changing. */
+/** `loose`: keys the preset sets but that may change without leaving it. */
+export interface Preset { id: string; label: string; about: string; patch: Partial<Settings>; loose?: (keyof Settings)[] }
+export const PRESETS: Preset[] = [
+  { id: 'sequential', label: 'sequential', about: 'write a prompt, draw what you get, describe what you see, pass it on.', patch: { ...PLAIN } },
+  { id: 'memory', label: 'from memory', about: 'see a drawing for a few seconds, then redraw it from memory.', patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', peekSeconds: 6 } },
+  { id: 'blind', label: 'blindfold', about: 'your strokes stay invisible until the reveal.', patch: { ...PLAIN, blind: true } },
+  { id: 'pile', label: 'pile on', about: 'each player adds to the drawing they get. one picture grows down the chain.', patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', addOn: 'continue' } },
+  { id: 'gap', label: 'fill the gap', about: 'part of the drawing you get is blanked out. fill it in.', patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', addOn: 'gap' } },
+  { id: 'flipbook', label: 'flipbook', about: 'each player draws the next frame over a faint copy of the last one. plays back as an animation.', patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', animation: true } },
+  { id: 'story', label: 'story', about: 'no drawing: each player continues the line they get.', patch: { ...PLAIN, pattern: 'texts' } },
+  { id: 'masterpiece', label: 'masterpiece', about: 'one long drawing each, no passing, then a gallery vote.', patch: { ...PLAIN, firstKind: 'sketch', rounds: 1, perPlayer: false, sketchSeconds: 600, voteArt: true }, loose: ['sketchSeconds', 'voteArt'] },
+  { id: 'bookends', label: 'bookends', about: 'you write the first prompt of your stream and describe its final drawing.', patch: { ...PLAIN, bookend: true } },
+  { id: 'icebreaker', label: 'icebreaker', about: 'answer a question about yourself; your answer is the first prompt.', patch: { ...PLAIN, icebreaker: true } },
+  { id: 'tagteam', label: 'tag team', about: 'pairs share one live canvas and one place in the chain.', patch: { ...PLAIN, teamSize: 2 } },
+  { id: 'test', label: 'test', about: 'free drawing with no timer, until the host exits. good for trying the tools.', patch: { ...PLAIN, firstKind: 'sketch', rounds: 1, perPlayer: false, speed: 'host', test: true } },
+  { id: 'words', label: 'guess the word', about: 'one player draws a secret word while everyone else guesses in chat.', patch: { type: 'words' } }
+];
+
+/** The preset the settings match, if any. */
+export function presetOf(settings: Settings) {
+  return PRESETS.find((preset) => Object.entries(preset.patch).every(([key, value]) => preset.loose?.includes(key as keyof Settings) || settings[key as keyof Settings] === value));
+}
+
+/** The settings for a preset, undoing what the current one changed beyond its modifiers. */
+export function applyPreset(settings: Settings, preset: Preset): Partial<Settings> {
+  const current = presetOf(settings), patch: Record<string, unknown> = {};
+  // Settings the current preset changed beyond the modifiers go back to their defaults.
+  for (const key of Object.keys(current?.patch ?? {}) as (keyof Settings)[]) if (!(key in PLAIN) && !(key in preset.patch)) patch[key] = DEFAULT_SETTINGS[key];
+  return Object.assign(patch, preset.patch) as Partial<Settings>;
+}
 
 /** Avatars are kept apart (see the `avatars` message). */
 export interface Player { id: string; name: string }
@@ -51,6 +114,10 @@ export interface Entry {
   /** A data URL (WebP or PNG). */
   image?: string;
   skipped?: boolean;
+  /** Tag team: everyone on the team that made it. */
+  team?: string[];
+  /** Icebreaker: the question the first line answers. */
+  question?: string;
 }
 
 export type VoteCategory = 'art' | 'prompt';
@@ -58,7 +125,8 @@ export interface Winner { key: string; votes: number }
 
 export type Phase =
   | { name: 'lobby' }
-  | { name: 'round'; round: number; total: number; kind: EntryKind; deadline: number }
+  /** `deadline` 0: no timer (the host ends the round). */
+  | { name: 'round'; round: number; total: number; kind: EntryKind; start: number; deadline: number }
   | { name: 'reveal'; stream: number; step: number }
   | { name: 'vote'; category: VoteCategory; deadline: number }
   | { name: 'results'; winners: Partial<Record<VoteCategory, Winner[]>> }
@@ -90,8 +158,12 @@ export interface Shared {
   players: Player[];
   settings: Settings;
   phase: Phase;
-  /** Player ids at game start, in seat order; streams[i] starts with order[i]'s prompt. */
+  /** Player ids at game start, in seat order. */
   order: string[];
+  /** Sequential games: the players at each seat (one each, or a tag team); streams[i] starts with seats[i]. */
+  seats?: string[][];
+  /** Icebreaker: the question for each seat's first round. */
+  questions?: string[];
   /** The last round each player submitted for, so everyone can see who is done. */
   submitted: Record<string, number>;
   /** Votes for the current vote: voter id → entry key. */
@@ -112,7 +184,9 @@ export type PeerMessage =
   | { t: 'guess'; text: string }
   /** The artist's live canvas (downscaled), and the full drawing when the turn ends. */
   | { t: 'frame'; turn: number; image: string }
-  | { t: 'drawing'; turn: number; image?: string };
+  | { t: 'drawing'; turn: number; image?: string }
+  /** Tag team: changed canvas tiles, for teammates. */
+  | { t: 'tiles'; round: number; data: string };
 
 export type HostMessage =
   /** `now` is the host's clock at send time; peers use it to convert deadlines to their own clock. */
@@ -128,7 +202,8 @@ export type HostMessage =
   | { t: 'frame'; turn: number; image: string }
   | { t: 'chat'; line: ChatLine }
   /** Adds drawings to the gallery; `reset` starts a new game's gallery (and chat). */
-  | { t: 'gallery'; drawings: Drawing[]; reset?: boolean };
+  | { t: 'gallery'; drawings: Drawing[]; reset?: boolean }
+  | { t: 'tiles'; round: number; from: string; data: string };
 
 export const entryKey = (stream: number, round: number) => `${stream}:${round}`;
 export const parseKey = (key: string) => key.split(':').map(Number) as [number, number];

@@ -4,8 +4,8 @@
   import Avatar from './Avatar.svelte';
   import Overlay from './Overlay.svelte';
   import { session } from '../game/session.svelte';
-  import { totalRounds, CODE_PATTERN } from '../game/rules';
-  import { GAME_TYPES } from '../game/types';
+  import { totalRounds, seatCount, patternLabel, CODE_PATTERN } from '../game/rules';
+  import { PRESETS, presetOf, applyPreset, type AddOn, type Pattern, type Speed, type Settings } from '../game/types';
   import { LANGUAGES, WORD_TAGS, wordsFor, type WordTag } from '../game/words';
   import { MIN_SIDE, MAX_SIDE } from '../game/images';
 
@@ -29,7 +29,18 @@
   const link = $derived(shared ? `${location.origin}${location.pathname}?join=${shared.code}` : '');
   const seconds = (value: number) => `${value} s`;
   const words = $derived(settings?.type === 'words');
-  const typeLabel = $derived(GAME_TYPES.find((type) => type.id === settings?.type)?.label ?? settings?.type);
+  const preset = $derived(settings ? presetOf(settings) : undefined);
+  const typeLabel = $derived(preset?.label ?? 'custom');
+  const test = $derived(!!settings?.test);
+  const seatTotal = $derived(settings && shared ? seatCount(settings, shared.players.length) : 1);
+  const PATTERNS: { id: Pattern; label: string }[] = [{ id: 'alternate', label: 'text and sketch in turn' }, { id: 'sketches', label: 'sketches after the first' }, { id: 'texts', label: 'text only (story)' }];
+  const ADD_ONS: { id: AddOn; label: string }[] = [{ id: 'off', label: 'off' }, { id: 'continue', label: 'draw on the last drawing' }, { id: 'gap', label: 'fill a gap in it' }];
+  const SPEEDS: { id: Speed; label: string }[] = [{ id: 'steady', label: 'steady' }, { id: 'faster', label: 'faster each round' }, { id: 'slower', label: 'slower each round' }, { id: 'host', label: 'no timer, host ends rounds' }];
+  const TEAMS: { id: number; label: string }[] = [{ id: 1, label: 'solo' }, { id: 2, label: 'pairs' }, { id: 3, label: 'threes' }, { id: 4, label: 'fours' }, { id: 0, label: 'everyone together' }];
+  /** A choice menu in the house style: the current option carries a ✓. */
+  const menu = <T,>(options: { id: T; label: string }[], current: T, key: keyof Settings) =>
+    options.map((option) => ({ id: String(option.id), label: option.id === current ? `${option.label} ✓` : option.label, on_select: () => session.updateSettings({ [key]: option.id } as Partial<Settings>) }));
+  const labelOf = <T,>(options: { id: T; label: string }[], current: T) => options.find((option) => option.id === current)?.label ?? String(current);
   const languageLabel = $derived(LANGUAGES.find((language) => language.id === settings?.language)?.label ?? settings?.language);
   const bankSize = $derived(settings ? wordsFor(settings.language, settings.wordTags).length : 0);
   const TAG_LABELS: Record<WordTag, string> = { noun: 'nouns', verb: 'verbs', adj: 'adjectives', acronym: 'acronyms', other: 'other' };
@@ -91,9 +102,11 @@
       <div class="row">
         <span class="stream-label">type</span>
         {#if host}
-          <SubKeyframe label={`game type: ${typeLabel}`} items={GAME_TYPES.map((type) => ({ id: type.id, label: type.id === settings.type ? `${type.label} ✓` : type.label, on_select: () => session.updateSettings({ type: type.id }) }))} />
+          <SubKeyframe label={`game type: ${typeLabel}`} items={PRESETS.map((item) => ({ id: item.id, label: item.id === preset?.id ? `${item.label} ✓` : item.label, on_select: () => session.updateSettings(applyPreset(settings, item)) }))} />
         {:else}<strong>{typeLabel}</strong>{/if}
+        <span class="muted">{preset?.about ?? 'a mix of the modifiers below.'}</span>
       </div>
+      {#if !test}
       <div class="row">
         <span class="stream-label">rounds</span>
         {#if host}
@@ -102,8 +115,9 @@
           <Control onclick={() => session.updateSettings({ perPlayer: !settings.perPlayer, rounds: 1 })} aria-pressed={settings.perPlayer}>rounds × players: {settings.perPlayer ? 'on' : 'off'}</Control>
         {:else}<strong>{settings.perPlayer ? `× ${settings.rounds} players` : settings.rounds}</strong>{/if}
         {#if words}<span class="muted">= {rounds} {rounds === 1 ? 'turn' : 'turns'} now (one drawing each)</span>
-        {:else}<span class="muted">= {rounds} {rounds === 1 ? 'round' : 'rounds'} now (text, sketch, text…)</span>{/if}
+        {:else}<span class="muted">= {rounds} {rounds === 1 ? 'round' : 'rounds'} now ({patternLabel(settings)}{seatTotal !== shared.players.length ? `, ${seatTotal} ${seatTotal === 1 ? 'team' : 'teams'}` : ''})</span>{/if}
       </div>
+      {/if}
       {#if words}
         <div class="row">
           <span class="stream-label">language</span>
@@ -141,6 +155,57 @@
           <span class="muted">{settings.revealSlope ? `up to ${Math.round(settings.revealSlope * 100)}% of the word shows by the end` : 'no letters revealed'}</span>
         </div>
       {:else}
+      {#snippet toggle(key: 'blind' | 'animation' | 'bookend' | 'icebreaker', label: string)}
+        {#if host}<Control onclick={() => session.updateSettings({ [key]: !settings[key] })} aria-pressed={settings[key]}>{label}: {settings[key] ? 'on' : 'off'}</Control>
+        {:else}<span>{label}: <strong>{settings[key] ? 'on' : 'off'}</strong></span>{/if}
+      {/snippet}
+      {#if !test}
+      <div class="row">
+        <span class="stream-label">rounds are</span>
+        {#if host}<SubKeyframe label={`rounds: ${labelOf(PATTERNS, settings.pattern)}`} items={menu(PATTERNS, settings.pattern, 'pattern')} />
+        {:else}<strong>{labelOf(PATTERNS, settings.pattern)}</strong>{/if}
+        {#if settings.pattern !== 'texts'}
+          {#if host}<Control onclick={() => session.updateSettings({ firstKind: settings.firstKind === 'text' ? 'sketch' : 'text' })} aria-pressed={settings.firstKind === 'sketch'}>start with: {settings.firstKind === 'text' ? 'writing' : 'drawing'}</Control>
+          {:else}<span>start with: <strong>{settings.firstKind === 'text' ? 'writing' : 'drawing'}</strong></span>{/if}
+        {/if}
+      </div>
+      <div class="row">
+        <span class="stream-label">from memory</span>
+        {#if host}<NumberBox value={settings.peekSeconds} min={0} max={60} step={1} width="5ch" label="peek seconds" format={(value) => value ? `${value} s` : 'off'} onchange={(value) => session.updateSettings({ peekSeconds: value })} />
+        {:else}<strong>{settings.peekSeconds ? seconds(settings.peekSeconds) : 'off'}</strong>{/if}
+        <span class="muted">{settings.peekSeconds ? 'what came before hides after this long' : 'what came before stays in view'}</span>
+      </div>
+      <div class="row">
+        <span class="stream-label">build on drawings</span>
+        {#if host}<SubKeyframe label={`build on drawings: ${labelOf(ADD_ONS, settings.addOn)}`} items={menu(ADD_ONS, settings.addOn, 'addOn')} />
+        {:else}<strong>{labelOf(ADD_ONS, settings.addOn)}</strong>{/if}
+      </div>
+      <div class="row">
+        {@render toggle('animation', 'flipbook')}
+        {#if settings.animation}
+          <span class="stream-label">frame</span>
+          {#if host}<NumberBox value={settings.frameMs} min={40} max={2000} step={10} width="6ch" label="frame milliseconds" format={(value) => `${value} ms`} onchange={(value) => session.updateSettings({ frameMs: value })} />
+          {:else}<strong>{settings.frameMs} ms</strong>{/if}
+        {/if}
+        {@render toggle('blind', 'blindfold')}
+        {@render toggle('bookend', 'bookends')}
+        {@render toggle('icebreaker', 'icebreaker')}
+      </div>
+      {/if}
+      <div class="row">
+        <span class="stream-label">teams</span>
+        {#if host}<SubKeyframe label={`teams: ${labelOf(TEAMS, settings.teamSize)}`} items={menu(TEAMS, settings.teamSize, 'teamSize')} />
+        {:else}<strong>{labelOf(TEAMS, settings.teamSize)}</strong>{/if}
+        {#if settings.teamSize !== 1}<span class="muted">teammates share one live canvas</span>{/if}
+      </div>
+      {#if !test}
+      <div class="row">
+        <span class="stream-label">timer</span>
+        {#if host}<SubKeyframe label={`timer: ${labelOf(SPEEDS, settings.speed)}`} items={menu(SPEEDS, settings.speed, 'speed')} />
+        {:else}<strong>{labelOf(SPEEDS, settings.speed)}</strong>{/if}
+      </div>
+      {/if}
+      {#if settings.speed !== 'host'}
       <div class="row">
         <span class="stream-label">text round</span>
         {#if host}<NumberBox value={settings.textSeconds} min={5} max={600} step={5} width="5ch" label="text round seconds" format={seconds} onchange={(value) => session.updateSettings({ textSeconds: value })} />
@@ -148,7 +213,10 @@
         <span class="stream-label">sketch round</span>
         {#if host}<NumberBox value={settings.sketchSeconds} min={10} max={900} step={5} width="5ch" label="sketch round seconds" format={seconds} onchange={(value) => session.updateSettings({ sketchSeconds: value })} />
         {:else}<strong>{seconds(settings.sketchSeconds)}</strong>{/if}
+        {#if settings.speed !== 'steady'}<span class="muted">(the middle round's length)</span>{/if}
       </div>
+      {/if}
+      {#if !test}
       <div class="row">
         {#if host}<Control onclick={() => session.updateSettings({ voteArt: !settings.voteArt })} aria-pressed={settings.voteArt}>vote best art: {settings.voteArt ? 'on' : 'off'}</Control>
         {:else}<span>vote best art: <strong>{settings.voteArt ? 'on' : 'off'}</strong></span>{/if}
@@ -165,6 +233,7 @@
           {:else}<strong>{seconds(settings.votePromptSeconds)}</strong>{/if}
         {/if}
       </div>
+      {/if}
       {/if}
       <div class="row">
         <span class="stream-label">canvas</span>

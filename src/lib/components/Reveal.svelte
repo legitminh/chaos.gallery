@@ -1,6 +1,7 @@
 <script lang="ts">
   import Control from '../sketch/Control.svelte';
   import StreamChat from './StreamChat.svelte';
+  import Flipbook from './Flipbook.svelte';
   import ExportButtons from './ExportButtons.svelte';
   import ConfirmLeave from './ConfirmLeave.svelte';
   import { session } from '../game/session.svelte';
@@ -16,6 +17,7 @@
   const starter = $derived(list[0]?.authorName ?? '');
   const settings = $derived(session.shared!.settings);
   const voting = $derived(settings.voteArt || settings.votePrompt);
+  const frames = $derived(settings.animation ? entries.filter((entry) => entry.kind === 'sketch' && entry.image).map((entry) => entry.image!) : []);
   const nextLabel = $derived(!ended ? 'next' : !lastStream ? 'next stream' : voting ? 'start voting' : 'finish');
 </script>
 
@@ -24,7 +26,10 @@
     <Control keys="esc" onclick={() => leaving = true}>leave</Control>
     <h1>{starter}'s stream <span class="muted">· {stream + 1}/{session.streams.length}</span></h1>
   </div>
-  {#key stream}<div class="chat-wrap"><StreamChat {entries} /></div>{/key}
+  {#key stream}<div class="chat-wrap">
+    {#if frames.length > 1}<Flipbook {frames} frameMs={settings.frameMs} />{/if}
+    <StreamChat {entries} />
+  </div>{/key}
   <div class="row controls">
     {#if session.isHost}<Control onclick={() => session.advance()}>{nextLabel}</Control>
     {:else}<span class="muted" aria-live="polite">the host reveals what's next.</span>{/if}

@@ -6,13 +6,29 @@ export const MIN_SIDE = 64, MAX_SIDE = 8192;
 export const MAX_IMAGE = 16_000_000;
 export const clampSide = (value: number, fallback: number) => Number.isFinite(value) ? Math.min(MAX_SIDE, Math.max(MIN_SIDE, Math.round(value))) : fallback;
 
+export interface SketchOptions {
+  /** A drawing to build on (pile on, fill the gap): kept in the picture, under the ink. */
+  base?: RGBAImage;
+  /** The last frame, shown faintly and left out of the picture (flipbook). */
+  onion?: RGBAImage;
+  /** Teammates' layers (tag team), named `peer:<id>`. */
+  peers?: string[];
+  /** Hide the strokes while drawing. */
+  blind?: boolean;
+}
+const ONION_OPACITY = 0.28;
+
 /** A fresh sketch: white paper under a transparent ink layer, so the eraser reveals paper. */
-export function newSketch(width = 4096, height = 3072) {
+export function newSketch(width = 4096, height = 3072, options: SketchOptions = {}) {
   width = clampSide(width, 4096); height = clampSide(height, 3072);
   const paper = new Uint8ClampedArray(width * height * 4).fill(255);
   const editor = VisualEditor.fromImages('sketch', width, height, [
     { name: 'paper', visible: true, opacity: 1, image: { width, height, data: paper } },
-    { name: 'ink', visible: true, opacity: 1 }
+    ...(options.base ? [{ name: 'base', visible: true, opacity: 1, image: options.base }] : []),
+    ...(options.onion ? [{ name: 'onion', visible: true, opacity: ONION_OPACITY, image: options.onion }] : []),
+    // Blind strokes are on a see-through layer: a hidden layer would refuse them.
+    ...(options.peers ?? []).map((id) => ({ name: `peer:${id}`, visible: true, opacity: options.blind ? 0 : 1 })),
+    { name: 'ink', visible: true, opacity: options.blind ? 0 : 1 }
   ]);
   // There is no layer picker, so the paper is never active: brush, eraser, lasso and transform touch only the ink.
   editor.setActiveLayer(editor.layers.at(-1)!.id);
@@ -22,12 +38,44 @@ export function newSketch(width = 4096, height = 3072) {
   return editor;
 }
 
+/** Layers that hold strokes: ours (the top one) and teammates'. */
+const strokeLayers = (editor: VisualEditor) => editor.layers.filter((layer, index, all) => index === all.length - 1 || layer.entry.name?.startsWith('peer:'));
+
 export function hasInk(editor: VisualEditor) {
-  const ink = editor.layers.at(-1);
-  const image = ink ? editor.layerPixels(ink) : undefined;
-  if (!image) return false;
-  for (let i = 3; i < image.data.length; i += 4) if (image.data[i]) return true;
+  for (const layer of strokeLayers(editor)) {
+    for (const tile of layer.raster?.tiles.values() ?? []) for (let i = 3; i < tile.length; i += 4) if (tile[i]) return true;
+  }
   return false;
+}
+
+/** A teammate's layer, by player id. */
+export const peerLayer = (editor: VisualEditor, id: string) => editor.layers.find((layer) => layer.entry.name === `peer:${id}`);
+
+/** The picture as it is kept: every stroke shown, the onion skin left out. */
+export function finalImage(editor: VisualEditor) {
+  const saved = editor.layers.map((layer) => layer.entry);
+  for (const layer of editor.layers) layer.entry = layer.entry.name === 'onion' ? { ...layer.entry, visible: false } : { ...layer.entry, visible: true, opacity: 1 };
+  try { return editor.flatten(undefined, '#ffffff'); }
+  finally { editor.layers.forEach((layer, index) => { layer.entry = saved[index]; }); }
+}
+
+/** Decode a data URL to pixels at the given size (letterboxed on transparency). */
+export async function decodeTo(src: string, width: number, height: number): Promise<RGBAImage> {
+  const image = await loadImage(src);
+  const canvas = document.createElement('canvas');
+  canvas.width = width; canvas.height = height;
+  const context = canvas.getContext('2d')!;
+  const scale = Math.min(width / image.width, height / image.height);
+  context.drawImage(image, (width - image.width * scale) / 2, (height - image.height * scale) / 2, image.width * scale, image.height * scale);
+  return { width, height, data: context.getImageData(0, 0, width, height).data };
+}
+
+/** Blank out a random rectangle (a third to a half of each side), so the paper shows through. */
+export function cutGap(image: RGBAImage, random: () => number) {
+  const w = Math.round(image.width * (0.33 + random() * 0.17)), h = Math.round(image.height * (0.33 + random() * 0.17));
+  const x0 = Math.round(random() * (image.width - w)), y0 = Math.round(random() * (image.height - h));
+  for (let y = y0; y < y0 + h; y++) image.data.fill(0, (y * image.width + x0) * 4, (y * image.width + x0 + w) * 4);
+  return image;
 }
 
 export function imageToCanvas(image: RGBAImage) {
@@ -39,14 +87,14 @@ export function imageToCanvas(image: RGBAImage) {
 
 /** The sketch as a small data URL (WebP where supported). */
 export function sketchDataUrl(editor: VisualEditor) {
-  const canvas = imageToCanvas(editor.flatten(undefined, '#ffffff'));
+  const canvas = imageToCanvas(finalImage(editor));
   const webp = canvas.toDataURL('image/webp', 0.82);
   return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png');
 }
 
 /** A small preview of the sketch for live viewing (WebP where supported), at most `side` pixels wide or tall. */
 export function sketchPreviewUrl(editor: VisualEditor, side = 1024) {
-  const full = imageToCanvas(editor.flatten(undefined, '#ffffff'));
+  const full = imageToCanvas(finalImage(editor));
   const scale = Math.min(1, side / Math.max(full.width, full.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(full.width * scale)); canvas.height = Math.max(1, Math.round(full.height * scale));

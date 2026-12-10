@@ -211,6 +211,8 @@
     });
   });
   function settleScale() { setTimeout(() => { lastScale = 0; scaleStep = 0; }, 0); }
+  /** Repaint after layers changed outside the editor's history (a teammate's strokes). */
+  export function refresh() { renderer?.request(); }
   function zoomBy(factor: number) { userView = true; view.zoomAt(view.zoom * factor); redraw(); }
   function fit() { userView = false; view.fit(); redraw(); }
   function clearSelection() { editor.clearSelection(); }

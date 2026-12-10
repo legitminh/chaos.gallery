@@ -12,7 +12,7 @@
   const mine = $derived(shared.votes[session.selfId]);
   const cast = $derived(Object.keys(shared.votes).length);
   /** Players with something they're allowed to vote for. */
-  const eligible = $derived(shared.players.filter((player) => keys.some((key) => session.entry(key)?.author !== player.id)).length);
+  const eligible = $derived(shared.players.filter((player) => keys.some((key) => { const entry = session.entry(key); return entry?.author !== player.id && !entry?.team?.includes(player.id); })).length);
 </script>
 
 <div class="page">
@@ -26,7 +26,7 @@
   <div class="grid" class:text={category === 'prompt'}>
     {#each keys as key (key)}
       {@const entry = session.entry(key)!}
-      {@const own = entry.author === session.selfId}
+      {@const own = entry.author === session.selfId || !!entry.team?.includes(session.selfId)}
       <div class="candidate" class:chosen={mine === key} class:own>
         <Control onclick={() => session.vote(category, key)} disabled={own} aria-pressed={mine === key}
           aria-label={own ? 'your own entry' : `vote for ${entry.kind === 'sketch' ? 'sketch' : `“${entry.text}”`} by ${entry.authorName}`}>

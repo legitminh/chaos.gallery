@@ -3,6 +3,7 @@
   import Control from '../sketch/Control.svelte';
   import Avatar from './Avatar.svelte';
   import StreamChat from './StreamChat.svelte';
+  import Flipbook from './Flipbook.svelte';
   import ExportButtons from './ExportButtons.svelte';
   import ConfirmLeave from './ConfirmLeave.svelte';
   import { session } from '../game/session.svelte';
@@ -123,11 +124,14 @@
     {#each streams as list, index (index)}
       <section class="stream">
         <div class="row">
-          <strong>{list[0]?.authorName ?? 'someone'}'s stream</strong>
+          <strong>{list[0]?.authorName ?? 'someone'}'s {session.shared?.settings.pattern === 'texts' ? 'story' : 'stream'}</strong>
           <Control onclick={() => viewing = viewing === index ? undefined : index} aria-pressed={viewing === index}>{viewing === index ? 'hide' : 'view'}</Control>
           <ExportButtons entries={list} />
         </div>
-        {#if viewing === index}<StreamChat entries={list} autoscroll={false} />{/if}
+        {#if viewing === index}
+          {#if session.shared?.settings.animation}<Flipbook frames={list.filter((entry) => entry.kind === 'sketch' && entry.image).map((entry) => entry.image!)} frameMs={session.shared.settings.frameMs} />{/if}
+          <StreamChat entries={list} autoscroll={false} />
+        {/if}
       </section>
     {/each}
 

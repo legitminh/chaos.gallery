@@ -7,6 +7,13 @@
   /** A stream as a chat: each step is a message from its author. New messages scroll into view. */
   let { entries, autoscroll = true }: { entries: Entry[]; autoscroll?: boolean } = $props();
   let list = $state<HTMLOListElement>();
+  /** What a step did, from what came before it. */
+  function verb(entry: Entry, index: number) {
+    const before = entries[index - 1];
+    if (entry.kind === 'sketch') return before?.kind === 'sketch' ? 'drew next' : 'drew';
+    if (!index) return entry.question ? 'answered' : 'wrote';
+    return before?.kind === 'text' ? 'continued' : 'guessed';
+  }
   $effect(() => {
     const count = entries.length;
     if (!autoscroll || !count) return;
@@ -22,11 +29,12 @@
 
 <ol class="chat" bind:this={list}>
   {#each entries as entry, index (index)}
-    {@const mine = entry.author === session.selfId}
+    {@const mine = entry.author === session.selfId || !!entry.team?.includes(session.selfId)}
     <li class="message" class:mine>
       <Avatar id={entry.author} name={entry.authorName} src={session.avatars[entry.author]} />
       <div class="bubble" class:sketch={entry.kind === 'sketch' && !entry.skipped}>
-        <span class="author">{entry.authorName}{mine ? ' (you)' : ''} <span class="muted">{entry.kind === 'sketch' ? 'drew' : index ? 'guessed' : 'wrote'}</span></span>
+        <span class="author">{entry.authorName}{mine ? ' (you)' : ''} <span class="muted">{verb(entry, index)}</span></span>
+        {#if entry.question}<span class="question muted">“{entry.question}”</span>{/if}
         {#if entry.skipped}<span class="muted"><em>(nothing)</em></span>
         {:else if entry.kind === 'sketch' && entry.image}<img src={entry.image} alt={`sketch by ${entry.authorName}`} />
         {:else}<span class="text">{entry.text}</span>{/if}
@@ -44,6 +52,7 @@
   .mine .bubble { border-radius: 18px 18px 4px 18px; background: color-mix(in srgb, var(--accent) 30%, var(--background)); }
   .bubble.sketch { padding: 6px; }
   .author { font-size: .8em; font-weight: 600; padding-inline: 4px; }
+  .question { font-size: .8em; padding-inline: 4px; font-style: italic; }
   .text { font-weight: 600; overflow-wrap: anywhere; }
   img { display: block; width: 100%; max-width: 600px; aspect-ratio: 4 / 3; object-fit: contain; background: #fff; border-radius: 12px; }
   @keyframes arrive { from { transform: translateY(24px) scale(.96); opacity: 0; } }

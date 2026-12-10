@@ -56,7 +56,7 @@
       {:else if screen === '#game'}
         {@const phase = session.phase}
         {#if phase.name === 'round'}
-          {#key `${phase.round}`}<Round round={phase.round} total={phase.total} kind={phase.kind} deadline={phase.deadline} />{/key}
+          {#key `${phase.round}`}<Round round={phase.round} total={phase.total} kind={phase.kind} start={phase.start} deadline={phase.deadline} />{/key}
         {:else if phase.name === 'reveal'}<Reveal stream={phase.stream} step={phase.step} />
         {:else if phase.name === 'vote'}{#key phase.category}<Vote category={phase.category} deadline={phase.deadline} />{/key}
         {:else if phase.name === 'results'}<Results winners={phase.winners} />
