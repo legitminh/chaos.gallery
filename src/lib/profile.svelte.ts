@@ -3,12 +3,22 @@
 const KEY = 'chaos-gallery:profile';
 const AVATAR_SIZE = 96;
 
+const ADJECTIVES = ['sleepy', 'wobbly', 'sneaky', 'grumpy', 'fuzzy', 'soggy', 'cosmic', 'tiny', 'loud', 'shy', 'dizzy', 'crispy', 'spicy', 'jolly', 'clumsy', 'sly', 'bouncy', 'moody', 'brave', 'feral'];
+const NOUNS = ['otter', 'noodle', 'goblin', 'pigeon', 'walrus', 'toaster', 'cactus', 'llama', 'pickle', 'badger', 'muffin', 'gecko', 'squid', 'raccoon', 'turnip', 'penguin', 'moth', 'waffle', 'yeti', 'crab'];
+const pick = (words: string[]) => words[Math.floor(Math.random() * words.length)];
+
+/** A silly two-word name for players who have not chosen one yet. */
+export const randomName = () => `${pick(ADJECTIVES)} ${pick(NOUNS)}`;
+
 function load(): { name: string; avatar?: string } {
-  try { const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null'); if (saved && typeof saved.name === 'string') return saved; } catch { /* unavailable */ }
-  return { name: '' };
+  let profile: { name: string; avatar?: string } = { name: '' };
+  try { const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null'); if (saved && typeof saved.name === 'string') profile = saved; } catch { /* unavailable */ }
+  if (!profile.name.trim()) profile.name = randomName();
+  return profile;
 }
 
 export const profile = $state(load());
+saveProfile();
 
 export function saveProfile() {
   try { localStorage.setItem(KEY, JSON.stringify({ name: profile.name, avatar: profile.avatar })); } catch { /* unavailable */ }
