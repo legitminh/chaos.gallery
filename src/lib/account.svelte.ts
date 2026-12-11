@@ -1,0 +1,125 @@
+/**
+ * Optional sign-in (Google, or a one-time code by email) through Supabase, so a player's name and avatar
+ * follow them to other browsers. Playing never needs an account: without VITE_SUPABASE_URL and
+ * VITE_SUPABASE_PUBLISHABLE_KEY the sign-in UI is hidden and profiles stay in this browser only.
+ */
+import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { profile, saveProfile } from './profile.svelte';
+
+const URL_ = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+const SAVE_DELAY = 800;
+
+/** Whether this build has a Supabase project to sign in to. */
+export const accountsEnabled = !!(URL_ && KEY);
+
+export const account = $state<{ ready: boolean; email?: string; id?: string; error: string }>({ ready: !accountsEnabled, error: '' });
+
+let client: Promise<SupabaseClient> | undefined;
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+/** Called after a signed-in profile is loaded, so the game can tell other players about the new name. */
+let onLoaded: () => void = () => {};
+
+function supabase() {
+  client ??= import('@supabase/supabase-js').then(({ createClient }) =>
+    createClient(URL_!, KEY!, { auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true, storageKey: 'chaos-gallery:auth' } }));
+  return client;
+}
+
+/** Where Google sends the player back to: this page, wherever the app is served from. */
+const returnUrl = () => `${location.origin}${location.pathname}`;
+
+/** Start listening for the signed-in user. Call once when the app starts. */
+export async function initAccount(loaded: () => void) {
+  if (!accountsEnabled) return;
+  onLoaded = loaded;
+  const params = new URLSearchParams(location.search);
+  const returnError = params.get('error_description') ?? params.get('error');
+  try {
+    const auth = (await supabase()).auth;
+    auth.onAuthStateChange((event, session) => {
+      // Supabase holds a lock while this callback runs, so the profile load waits until it returns.
+      setTimeout(() => void setUser(session?.user, event === 'SIGNED_IN' || event === 'INITIAL_SESSION'), 0);
+    });
+    // Resolves after any ?code= from Google has been exchanged for a session.
+    await auth.getSession();
+  } catch (error) {
+    account.error = message(error);
+  } finally {
+    account.ready = true;
+    if (returnError) account.error = returnError.replaceAll('+', ' ').toLowerCase();
+    // Drop the sign-in parameters so a reload or a shared link does not carry them.
+    if (params.has('code') || returnError) {
+      for (const name of ['code', 'error', 'error_code', 'error_description']) params.delete(name);
+      const query = params.toString();
+      history.replaceState(null, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`);
+    }
+  }
+}
+
+async function setUser(user: User | undefined, load: boolean) {
+  const changed = user?.id !== account.id;
+  account.id = user?.id;
+  account.email = user?.email;
+  if (user && changed && load) await loadProfile(user.id);
+}
+
+/** Use the saved profile if this account has one; otherwise keep the one in this browser and save it. */
+async function loadProfile(id: string) {
+  const db = await supabase();
+  const { data, error } = await db.from('profiles').select('name, avatar').eq('id', id).maybeSingle();
+  if (error) { account.error = `could not load your profile: ${error.message}`; return; }
+  if (data) {
+    if (data.name) profile.name = data.name;
+    profile.avatar = data.avatar ?? undefined;
+    saveProfile();
+    onLoaded();
+  } else {
+    await saveRemote();
+  }
+}
+
+async function saveRemote() {
+  if (!account.id) return;
+  const { error } = await (await supabase()).from('profiles')
+    .upsert({ id: account.id, name: profile.name.trim().slice(0, 24), avatar: profile.avatar ?? null, updated_at: new Date().toISOString() });
+  if (error) account.error = `could not save your profile: ${error.message}`;
+}
+
+/** Save the profile to the account soon, after the player stops typing. Does nothing when signed out. */
+export function syncProfile() {
+  if (!account.id) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => void saveRemote(), SAVE_DELAY);
+}
+
+export async function signInWithGoogle() {
+  account.error = '';
+  const { error } = await (await supabase()).auth.signInWithOAuth({ provider: 'google', options: { redirectTo: returnUrl() } });
+  if (error) account.error = message(error);
+}
+
+/** Email a one-time sign-in code. Returns whether it was sent. */
+export async function sendEmailCode(email: string) {
+  account.error = '';
+  const { error } = await (await supabase()).auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: true, emailRedirectTo: returnUrl() } });
+  if (error) account.error = message(error);
+  return !error;
+}
+
+/** Finish an email sign-in with the code from the email. Returns whether it worked. */
+export async function verifyEmailCode(email: string, code: string) {
+  account.error = '';
+  const { error } = await (await supabase()).auth.verifyOtp({ email: email.trim(), token: code.replace(/\s/g, ''), type: 'email' });
+  if (error) account.error = message(error);
+  return !error;
+}
+
+export async function signOut() {
+  account.error = '';
+  clearTimeout(saveTimer);
+  const { error } = await (await supabase()).auth.signOut();
+  if (error) account.error = message(error);
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).toLowerCase();

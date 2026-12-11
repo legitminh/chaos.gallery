@@ -20,6 +20,8 @@ jobs:
         env:
           BASE_PATH: /chaos.gallery
           VITE_SIGNAL_URL: ${{ vars.SIGNAL_URL }}
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with: { path: build }
   deploy:

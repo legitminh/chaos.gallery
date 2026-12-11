@@ -11,6 +11,7 @@
   import WordTurn from '../lib/components/WordTurn.svelte';
   import WordResults from '../lib/components/WordResults.svelte';
   import { session } from '../lib/game/session.svelte';
+  import { initAccount } from '../lib/account.svelte';
 
   type Screen = '#home' | '#settings' | '#lobby' | '#game';
   const SCREENS: Screen[] = ['#home', '#settings', '#lobby', '#game'];
@@ -29,6 +30,8 @@
     if (import.meta.env.DEV) Object.assign(window, { chaos: session });
     const changed = () => { const next = location.hash as Screen; hash = SCREENS.includes(next) ? next : '#home'; };
     addEventListener('hashchange', changed);
+    // A signed-in player's saved name and avatar replace the ones in this browser.
+    void initAccount(() => session.updateProfile());
     // Shared links: ?join=CODE
     const params = new URLSearchParams(location.search), code = params.get('join');
     if (code) {

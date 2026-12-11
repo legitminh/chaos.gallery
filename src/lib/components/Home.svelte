@@ -2,13 +2,15 @@
   import { LineTextBox } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
   import Avatar from './Avatar.svelte';
+  import Account from './Account.svelte';
   import { profile, saveProfile, avatarFromFile } from '../profile.svelte';
   import { session } from '../game/session.svelte';
+  import { accountsEnabled, syncProfile } from '../account.svelte';
 
   let { go }: { go: (hash: string) => void } = $props();
   let picker = $state<HTMLInputElement>(), error = $state('');
 
-  function changed() { saveProfile(); session.updateProfile(); }
+  function changed() { saveProfile(); session.updateProfile(); syncProfile(); }
   async function pick(file: File) {
     error = '';
     try { profile.avatar = await avatarFromFile(file); changed(); } catch { error = 'that file is not an image this browser can read.'; }
@@ -32,6 +34,7 @@
       {#if error}<p class="notice" role="alert">{error}</p>{/if}
     </div>
   </section>
+  {#if accountsEnabled}<Account />{/if}
 
   <div class="row menu">
     <Control onclick={() => go('#lobby')}>play</Control>

@@ -6,6 +6,7 @@ Other modes are presets over modifiers the host can mix in the lobby: from memor
 
 - **App**: SvelteKit (static, hash-routed single page, installable PWA), [Keyflow](https://github.com/legitminh/keyflow) for the keyboard-first UI, [visual.editor](https://github.com/legitminh/visual.editor) as the drawing engine. The sketch UI is adapted from notework.
 - **Networking**: the host's browser is authoritative. Players connect to it over WebRTC data channels. Every player keeps a replica of the game, so if the host leaves, the next player to have joined takes over.
+- **Accounts** (optional): sign in with Google or an emailed code to keep your name and avatar on every device. Runs on Supabase; see [docs/accounts.md](docs/accounts.md) to set it up. Without it, sign-in is hidden.
 - **Matchmaking**: `worker/`, a Cloudflare Worker with one Durable Object. It hands out 5-character lobby codes, lists open lobbies for "join random", relays WebRTC handshakes and picks the next host. Game data never passes through it.
 
 ## Develop
@@ -29,4 +30,6 @@ Open two browser tabs to play against yourself. In dev builds, `chaos` in the co
 | `src/lib/net/` | signaling client, WebRTC peer with chunked messages |
 | `src/lib/sketch/` | drawing UI (from notework) |
 | `src/lib/components/` | screens: home, settings, lobby, round, reveal, vote, results |
+| `src/lib/account.svelte.ts` | optional sign-in and profile sync (Supabase) |
+| `supabase/schema.sql` | profiles table and its access rules |
 | `worker/` | Cloudflare Worker + Durable Object |
