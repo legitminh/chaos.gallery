@@ -8,9 +8,10 @@ import { Peer } from '../net/peer';
 import { profile, displayName } from '../profile.svelte';
 import { roundKind, roundSeconds, seatFor, streamFor, teamsOf, totalRounds } from './rules';
 import { pickQuestions } from './questions';
-import { DEFAULT_SETTINGS, PRESETS, entryKey, parseKey, type ChatLine, type Drawing, type Entry, type HostMessage, type PeerMessage, type Settings, type Shared, type VoteCategory, type Winner } from './types';
+import { DEFAULT_SETTINGS, PRESETS, entryKey, parseKey, type ChatLine, type Drawing, type Entry, type NoteEvent, type HostMessage, type PeerMessage, type Settings, type Shared, type VoteCategory, type Winner } from './types';
 import { MAX_IMAGE } from './images';
-import { chars, distance, normalize, pickWords } from './words';
+import { chars, distance } from './words';
+import { answerKey, isTurnGame, pickAnswers } from './lists';
 
 const SETTINGS_KEY = 'chaos-gallery:host-settings';
 /** Late submissions (auto-submitted at the deadline) get this long to arrive. */
@@ -21,6 +22,8 @@ const CONNECT_TIMEOUT = 20_000;
 const TURN_END_MS = 5000;
 const MAX_FRAME = 2_000_000;
 const MAX_CHAT = 200;
+/** Guess the song: notes kept for a turn's replay. */
+const MAX_NOTES = 6000;
 /** How long a game type suggestion stays on the host's top bar. */
 const SUGGESTION_MS = 8000;
 const MAX_TILES = 8_000_000;
@@ -58,7 +61,7 @@ export class Session {
   suggestions = $state.raw<{ id: number; from: string; name: string; preset: string; label: string }[]>([]);
   private suggestionSeq = 0;
   /** Host only: the current turn's secret, and words already played this game. */
-  private secret?: { turn: number; words: string[]; word: string; reveal: number[] };
+  private secret?: { turn: number; words: string[]; word: string; reveal: number[]; notes: NoteEvent[] };
   private usedWords = new Set<string>();
   private chatSeq = 0;
   private hintTimer?: ReturnType<typeof setTimeout>;
@@ -80,6 +83,8 @@ export class Session {
   team(id = this.selfId) { const seat = this.seat(id); return seat >= 0 ? this.shared!.seats![seat] : [id]; }
   /** Tag team: a teammate's changed tiles, for the canvas that is open. */
   ontiles?: (from: string, round: number, data: string) => void;
+  /** Guess the song: a note the artist played, for listeners. */
+  onnote?: (turn: number, note: NoteEvent) => void;
 
   // ------------------------------------------------------------------ lobby entry
   async host() { await this.open({ t: 'host', isPublic: !savedSettings().privateLobby }); }
@@ -216,6 +221,7 @@ export class Session {
       case 'word': this.word = { turn: message.turn, word: String(message.word) }; break;
       case 'frame': this.frame = { turn: message.turn, image: message.image }; break;
       case 'tiles': this.ontiles?.(message.from, message.round, message.data); break;
+      case 'note': this.onnote?.(message.turn, message.note); break;
       case 'chat': this.chat = [...this.chat, message.line].slice(-MAX_CHAT); break;
       case 'gallery':
         if (message.reset) { this.gallery = []; this.chat = []; }
@@ -315,6 +321,18 @@ export class Session {
         break;
       }
       case 'guess': this.onGuess(from, String(message.text ?? '')); break;
+      case 'note': {
+        const phase = shared.phase, secret = this.secret, raw = message.note;
+        if (phase.name !== 'draw' || phase.artist !== from || phase.turn !== message.turn || !secret || !raw) return;
+        const midi = Math.round(Number(raw.midi)), at = Number(raw.at), id = Math.floor(Number(raw.id));
+        if (!(midi >= 0 && midi <= 127) || !Number.isFinite(at) || !Number.isFinite(id)) return;
+        const note: NoteEvent = { id, midi, on: !!raw.on, at };
+        if (typeof raw.instrument === 'string' && raw.instrument.length < 40) note.instrument = raw.instrument;
+        if (secret.notes.length < MAX_NOTES) secret.notes.push(note);
+        this.broadcast({ t: 'note', turn: phase.turn, note }, from);
+        if (from !== this.selfId) this.onnote?.(phase.turn, note);
+        break;
+      }
       case 'suggest': {
         const preset = PRESETS.find((item) => item.id === message.preset);
         if (!preset || from === shared.hostId || shared.phase.name !== 'lobby') return;
@@ -355,6 +373,7 @@ export class Session {
   guess(text: string) { const value = text.trim().slice(0, 100); if (value) this.send({ t: 'guess', text: value }); }
   sendFrame(turn: number, image: string) { this.send({ t: 'frame', turn, image }); }
   sendDrawing(turn: number, image?: string) { this.send({ t: 'drawing', turn, image }); }
+  sendNote(turn: number, note: NoteEvent) { this.send({ t: 'note', turn, note }); }
   sendTiles(round: number, data: string) { this.send({ t: 'tiles', round, data }); }
   suggest(preset: string) { if (!this.isHost) this.send({ t: 'suggest', preset }); }
 
@@ -369,6 +388,8 @@ export class Session {
   updateSettings(patch: Partial<Settings>) {
     if (!this.isHost || !this.shared) return;
     Object.assign(this.shared.settings, $state.snapshot(patch));
+    // Old saved settings may lack the newer fields.
+    this.shared.settings.customWords ??= []; this.shared.settings.customSongs ??= [];
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.shared.settings)); } catch { /* unavailable */ }
     if ('privateLobby' in patch) this.syncLobby(this.shared.phase.name === 'lobby');
     this.publish();
@@ -383,7 +404,7 @@ export class Session {
     const shared = this.shared;
     if (!this.isHost || !shared) return;
     shared.order = shared.players.map((player) => player.id);
-    if (shared.settings.type === 'words') { this.startWords(); return; }
+    if (isTurnGame(shared.settings)) { this.startWords(); return; }
     shared.seats = teamsOf(shared.order, shared.settings.teamSize);
     shared.questions = shared.settings.icebreaker ? pickQuestions(shared.seats.length) : undefined;
     const total = totalRounds(shared.settings, shared.order.length);
@@ -548,8 +569,8 @@ export class Session {
     for (let step = 0; step < seats && !artist; step++) { const id = shared.order[(turn + step) % seats]; if (present.has(id)) artist = id; }
     if (turn >= total || !artist) { this.showStandings(); return; }
     const count = Math.min(10, Math.max(1, Math.round(settings.wordChoices)));
-    const words = pickWords(settings.language, settings.wordTags, count, this.usedWords);
-    this.secret = { turn, words, word: '', reveal: [] };
+    const words = pickAnswers(settings, count, this.usedWords);
+    this.secret = { turn, words, word: '', reveal: [], notes: [] };
     shared.guessed = {};
     shared.phase = { name: 'choose', turn, total, artist, deadline: Date.now() + settings.chooseSeconds * 1000 };
     this.sendTo(artist, { t: 'choices', turn, words });
@@ -569,7 +590,7 @@ export class Session {
     shared.phase = { name: 'draw', turn: phase.turn, total: phase.total, artist: phase.artist, start: now, deadline: now + settings.drawSeconds * 1000,
       hint: { length: settings.showLength ? chars(word).length : undefined, shown: [] } };
     this.sendTo(phase.artist, { t: 'word', turn: phase.turn, word });
-    this.say(`${this.player(phase.artist)?.name ?? 'someone'} is drawing.`);
+    this.say(`${this.player(phase.artist)?.name ?? 'someone'} is ${settings.type === 'songs' ? 'playing' : 'drawing'}.`);
     this.publish(); this.schedule(); this.scheduleHint();
   }
 
@@ -598,14 +619,14 @@ export class Session {
     if (!text) return;
     const name = this.player(from)?.name ?? 'anonymous';
     if (phase.name !== 'draw' || !this.secret?.word) { this.post({ from, name, text, kind: 'chat' }); return; }
-    const word = this.secret.word, guessed = shared.guessed ??= {};
+    const word = this.secret.word, guessed = shared.guessed ??= {}, type = shared.settings.type;
     if (from === phase.artist || guessed[from] !== undefined) {
       // The artist and players who know the word talk among themselves, and can't spell it out.
-      if (normalize(text).includes(normalize(word))) return;
+      if (answerKey(type, text).includes(answerKey(type, word))) return;
       this.post({ from, name, text, kind: 'chat', inner: true });
       return;
     }
-    const attempt = normalize(text), answer = normalize(word);
+    const attempt = answerKey(type, text), answer = answerKey(type, word);
     if (attempt === answer) {
       const left = Math.max(0, phase.deadline - Date.now()) / Math.max(1, phase.deadline - phase.start);
       const points = Math.round(50 + 450 * left);
@@ -614,7 +635,7 @@ export class Session {
       scores[from] = (scores[from] ?? 0) + points;
       const guessers = Math.max(1, shared.players.filter((player) => player.id !== phase.artist).length);
       scores[phase.artist] = (scores[phase.artist] ?? 0) + Math.round(points / guessers);
-      this.post({ from, name, text: `${name} guessed the word!`, kind: 'correct' });
+      this.post({ from, name, text: `${name} guessed the ${type === 'songs' ? 'song' : 'word'}!`, kind: 'correct' });
       this.publish(); this.checkProgress();
       return;
     }
@@ -638,8 +659,15 @@ export class Session {
     if (phase.name !== 'choose' && phase.name !== 'draw') return;
     clearTimeout(this.hintTimer);
     if (this.secret) this.secret.word ||= word;
+    const songs = shared.settings.type === 'songs';
+    // A song's performance goes to the gallery, for replays (a drawing comes from the artist instead).
+    if (songs && word && phase.name === 'draw' && this.secret?.turn === phase.turn && !this.gallery.some((item) => item.turn === phase.turn)) {
+      const drawing: Drawing = { turn: phase.turn, word, author: phase.artist, authorName: this.player(phase.artist)?.name ?? 'someone who left', notes: [...this.secret.notes] };
+      this.gallery = [...this.gallery, drawing];
+      this.broadcast({ t: 'gallery', drawings: [drawing] });
+    }
     shared.phase = { name: 'turnEnd', turn: phase.turn, total: phase.total, artist: phase.artist, word, deadline: Date.now() + TURN_END_MS };
-    this.say(word ? `the word was “${word}”.` : 'the turn was skipped.');
+    this.say(word ? `the ${songs ? 'song' : 'word'} was “${word}”.` : 'the turn was skipped.');
     this.publish(); this.schedule();
   }
 
