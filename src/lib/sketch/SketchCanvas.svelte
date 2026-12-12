@@ -82,7 +82,7 @@
   const input = new InputController({
     strokeBegin(point) {
       if (locked) return;
-      const p = view.toDocument(point.x, point.y), current = tool;
+      const p = view.toDocument(point.x, point.y), current = point.kind === 'pen' && tool === 'pan' ? editor.state.tool : tool;
       if (current === 'transform') {
         const quad = editor.transform?.quad;
         if (!quad) return;
@@ -171,6 +171,7 @@
       pendingHandle = quadHandle ?? (corner ? `corner:${corner}` : undefined);
       syncInputOptions();
     }
+    if (phase === 'move' && (event.pointerType === 'pen' || event.pointerType === 'touch')) event.preventDefault();
     const rect = viewport.getBoundingClientRect();
     for (const sample of fromPointerEvents(event, rect, phase)) input.handle(sample);
     if (phase !== 'move') pendingHandle = undefined;
@@ -360,7 +361,7 @@
     element.addEventListener('touchend', touchEnd, { passive: true });
     element.addEventListener('contextmenu', contextMenu); element.addEventListener('wheel', wheel, { passive: false });
     window.addEventListener('keydown', keys, true); window.addEventListener('keyup', release, true);
-    window.addEventListener('pointermove', move, { capture: true, passive: true }); window.addEventListener('pointerup', up, true); window.addEventListener('pointercancel', cancel, true);
+    window.addEventListener('pointermove', move, { capture: true, passive: false }); window.addEventListener('pointerup', up, true); window.addEventListener('pointercancel', cancel, true);
     window.addEventListener('blur', blur);
     // While drawing, nothing on the page highlights: no text or button selection, from strokes that run off the
     // canvas, long presses or double taps. Text fields (the guess chat) keep theirs.

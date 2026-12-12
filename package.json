@@ -18,7 +18,7 @@
     "fflate": "^0.8.3",
     "gifenc": "^1.0.3",
     "svelte": "^5.57.3",
-    "visual.editor": "github:legitminh/visual.editor#c665505502dd244dd05ded567fa1d34c88dce486"
+    "visual.editor": "github:legitminh/visual.editor#ea4da90d854e70b1dfb5f496d5db12a9fdcf11fb"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",
