@@ -339,6 +339,8 @@
     const contextMenu = (event: MouseEvent) => event.preventDefault();
     // Two/three-finger taps undo/redo, ignoring palms near pen input.
     let touchTap: { count: number; start: number; points: Map<number, [number, number]>; moved: boolean } | undefined;
+    const hasStylusTouch = (event: TouchEvent) => [...event.touches, ...event.changedTouches]
+      .some((touch) => (touch as Touch & { touchType?: string }).touchType === 'stylus');
     const touchStart = (event: TouchEvent) => {
       if (Date.now() - lastPenAt < 500) { touchTap = undefined; return; }
       const fingers = [...event.touches].filter((touch) => (touch as Touch & { touchType?: string }).touchType !== 'stylus');
@@ -346,6 +348,9 @@
         points: new Map(fingers.map((touch) => [touch.identifier, [touch.clientX, touch.clientY]])), moved: touchTap?.moved ?? false };
     };
     const touchMove = (event: TouchEvent) => {
+      // iPad Safari can expose Apple Pencil as a TouchEvent even when Pointer Events
+      // are also available. Always keep that legacy path away from page scrolling.
+      if (hasStylusTouch(event)) { event.preventDefault(); touchTap = undefined; return; }
       if (!touchTap) return;
       for (const touch of event.touches) { const origin = touchTap.points.get(touch.identifier); if (origin && Math.hypot(touch.clientX - origin[0], touch.clientY - origin[1]) > 8) touchTap.moved = true; }
     };
@@ -357,7 +362,7 @@
       if (tap.count === 2) undo(); else if (tap.count === 3) redo();
     };
     const element = viewport!;
-    element.addEventListener('touchstart', touchStart, { passive: true }); element.addEventListener('touchmove', touchMove, { passive: true });
+    element.addEventListener('touchstart', touchStart, { passive: true }); element.addEventListener('touchmove', touchMove, { passive: false });
     element.addEventListener('touchend', touchEnd, { passive: true });
     element.addEventListener('contextmenu', contextMenu); element.addEventListener('wheel', wheel, { passive: false });
     window.addEventListener('keydown', keys, true); window.addEventListener('keyup', release, true);
