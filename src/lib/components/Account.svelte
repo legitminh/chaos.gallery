@@ -2,6 +2,7 @@
   import { LineTextBox } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
   import { account, sendEmailCode, signInWithGoogle, signOut, verifyEmailCode } from '../account.svelte';
+  import { session } from '../game/session.svelte';
 
   let step = $state<'choose' | 'email' | 'code'>('choose'), email = $state(''), code = $state(''), busy = $state(false);
   const validEmail = $derived(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()));
@@ -13,6 +14,8 @@
   }
   const send = () => run(async () => { if (validEmail && await sendEmailCode(email)) { code = ''; step = 'code'; } });
   const verify = () => run(async () => { if (code.trim() && await verifyEmailCode(email, code)) step = 'choose'; });
+  /** In a lobby, Google sign-in leaves the page, so it comes back to the same lobby code. */
+  const lobby = $derived(session.status === 'joined' ? session.shared?.code : undefined);
   const reset = () => { step = 'choose'; code = ''; account.error = ''; };
 </script>
 
@@ -27,8 +30,9 @@
     <p class="muted">your name and avatar are saved to your account.</p>
   {:else if step === 'choose'}
     <p class="muted">sign in to keep your name and avatar on every device. you can play without it.</p>
+    {#if lobby}<p class="muted">google reloads the page and rejoins lobby {lobby}{!session.isHost ? '' : (session.shared?.players.length ?? 0) > 1 ? ' (another player takes over as host)' : ', but you are alone, so the lobby closes'}. email keeps you here.</p>{/if}
     <div class="row">
-      <Control onclick={() => run(signInWithGoogle)} disabled={busy}>sign in with google</Control>
+      <Control onclick={() => run(() => signInWithGoogle(lobby))} disabled={busy}>sign in with google</Control>
       <Control onclick={() => { account.error = ''; step = 'email'; }} disabled={busy}>sign in with email</Control>
     </div>
   {:else if step === 'email'}

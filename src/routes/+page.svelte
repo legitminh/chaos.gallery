@@ -11,7 +11,7 @@
   import WordTurn from '../lib/components/WordTurn.svelte';
   import WordResults from '../lib/components/WordResults.svelte';
   import { session } from '../lib/game/session.svelte';
-  import { initAccount } from '../lib/account.svelte';
+  import { initAccount, takeRejoin } from '../lib/account.svelte';
 
   type Screen = '#home' | '#settings' | '#lobby' | '#game';
   const SCREENS: Screen[] = ['#home', '#settings', '#lobby', '#game'];
@@ -32,8 +32,8 @@
     addEventListener('hashchange', changed);
     // A signed-in player's saved name and avatar replace the ones in this browser.
     void initAccount(() => session.updateProfile());
-    // Shared links: ?join=CODE
-    const params = new URLSearchParams(location.search), code = params.get('join');
+    // Shared links: ?join=CODE, or the lobby the player was in before signing in with Google.
+    const params = new URLSearchParams(location.search), rejoin = takeRejoin(), code = params.get('join') ?? rejoin;
     if (code) {
       history.replaceState(null, '', location.pathname + '#lobby');
       hash = '#lobby';

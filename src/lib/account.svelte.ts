@@ -9,6 +9,8 @@ import { profile, saveProfile } from './profile.svelte';
 const URL_ = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
 const SAVE_DELAY = 800;
+/** The lobby code to rejoin after Google sends the player back, since that sign-in leaves the page. */
+const REJOIN_KEY = 'chaos-gallery:rejoin';
 
 /** Whether this build has a Supabase project to sign in to. */
 export const accountsEnabled = !!(URL_ && KEY);
@@ -93,10 +95,17 @@ export function syncProfile() {
   saveTimer = setTimeout(() => void saveRemote(), SAVE_DELAY);
 }
 
-export async function signInWithGoogle() {
+/** Sign in with Google, which leaves the page. Pass a lobby code to rejoin that lobby on the way back. */
+export async function signInWithGoogle(rejoin?: string) {
   account.error = '';
+  try { if (rejoin) sessionStorage.setItem(REJOIN_KEY, rejoin); } catch { /* unavailable */ }
   const { error } = await (await supabase()).auth.signInWithOAuth({ provider: 'google', options: { redirectTo: returnUrl() } });
-  if (error) account.error = message(error);
+  if (error) { account.error = message(error); takeRejoin(); }
+}
+
+/** The lobby code saved before a Google sign-in, once: reading it clears it. */
+export function takeRejoin() {
+  try { const code = sessionStorage.getItem(REJOIN_KEY) ?? undefined; sessionStorage.removeItem(REJOIN_KEY); return code; } catch { return undefined; }
 }
 
 /** Email a one-time sign-in code. Returns whether it was sent. */
