@@ -2,7 +2,10 @@
   import Control from '../sketch/Control.svelte';
   import Avatar from './Avatar.svelte';
   import ConfirmLeave from './ConfirmLeave.svelte';
+  import { onDestroy } from 'svelte';
   import { session } from '../game/session.svelte';
+  import { composerOf } from '../game/songs';
+  import { playRecording, replay, stopReplay } from '../music/audio.svelte';
   import type { Drawing } from '../game/types';
 
   /** Guess the word, game over: the leaderboard, then every drawing with its word. */
@@ -12,6 +15,8 @@
     .sort((a, b) => b.score - a.score));
   const top = $derived(ranked[0]?.score ?? 0);
   let leaving = $state(false);
+  const songs = $derived(shared.settings.type === 'songs');
+  onDestroy(stopReplay);
 
   function download(drawing: Drawing) {
     if (!drawing.image) return;
@@ -40,6 +45,23 @@
     {/each}
   </ol>
 
+  {#if songs}
+  <h2>songs</h2>
+  {#if session.gallery.length}
+    <ol class="songs">
+      {#each session.gallery as drawing (drawing.turn)}
+        {@const key = `song:${drawing.turn}`}
+        {@const composer = composerOf(shared.settings.playlist, drawing.word)}
+        <li>
+          <strong>{drawing.word}</strong>{#if composer}<span class="muted"> · {composer}</span>{/if}
+          <span class="muted">played by {drawing.authorName}</span>
+          {#if drawing.notes?.length}<Control onclick={() => replay.key === key ? stopReplay() : playRecording(key, drawing.notes ?? [])}>{replay.key === key ? 'stop' : 'replay'}</Control>
+          {:else}<span class="muted">(silent)</span>{/if}
+        </li>
+      {/each}
+    </ol>
+  {:else}<p class="muted">no songs this time.</p>{/if}
+  {:else}
   <h2>drawings</h2>
   {#if session.gallery.length}
     <div class="gallery">
@@ -55,6 +77,7 @@
       {/each}
     </div>
   {:else}<p class="muted">no drawings this time.</p>{/if}
+  {/if}
 
   <div class="row end">
     {#if session.isHost}
@@ -79,6 +102,8 @@
   figure img, .blank { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #fff; border-radius: 10px; }
   .blank { display: grid; place-items: center; background: color-mix(in srgb, var(--primary) 6%, var(--background)); }
   figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: .2ch .6ch; }
+  .songs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .songs li { display: flex; flex-wrap: wrap; align-items: center; gap: .2ch .8ch; }
   .end { margin-top: var(--min-box); }
   @keyframes rise { from { transform: translateY(16px); opacity: 0; } }
 </style>

@@ -58,7 +58,7 @@ function timerShare(settings: Settings, round: number, total: number) {
 }
 
 export function buildGuide(settings: Settings): Guide {
-  if (settings.type === 'words') return wordsGuide(settings);
+  if (settings.type === 'words' || settings.type === 'songs') return wordsGuide(settings);
   const players = ACTORS.slice(0, settings.teamSize === 1 ? 3 : settings.teamSize === 0 ? 3 : Math.min(6, Math.max(2, settings.teamSize) * 2)).map((_, i) => i);
   const seats = teamsOf(players.map(String), settings.teamSize).map((team) => team.map(Number));
   const n = seats.length;
@@ -153,23 +153,30 @@ function workCaption(settings: Settings, round: number, index: number, total: nu
   return label + text;
 }
 
+/** Eighth notes, for guess the song. */
+const MUSIC = 'M30 58 a7 5 0 1 0 14 0 a7 5 0 1 0 -14 0 M44 58 V22 L72 16 V50 M58 50 a7 5 0 1 0 14 0 a7 5 0 1 0 -14 0 M44 30 L72 24';
+
 function wordsGuide(settings: Settings): Guide {
-  const seats = [[0], [1], [2]], steps: Step[] = [];
-  const turns = [
+  const seats = [[0], [1], [2]], steps: Step[] = [], songs = settings.type === 'songs';
+  const turns = songs ? [
+    { artist: 0, words: ['Fur Elise', 'Bolero', 'Swan Lake'], picked: 0, doodle: MUSIC, chat: [{ seat: 1, text: 'moonlight sonata?' }, { seat: 2, text: 'fur elise', correct: true }, { seat: 1, text: 'für elise', correct: true }] },
+    { artist: 1, words: ['Ode to Joy', 'Habanera', 'Canon in D'], picked: 0, doodle: MUSIC, chat: [{ seat: 2, text: 'jingle bells?' }, { seat: 0, text: 'ode to joy', correct: true }] }
+  ] : [
     { artist: 0, words: ['lighthouse', 'pizza', 'umbrella'], picked: 1, doodle: 'M25 60 L50 15 L75 60 Z M38 45 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0 M54 38 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0', chat: [{ seat: 1, text: 'cheese?' }, { seat: 2, text: 'pizza', correct: true }, { seat: 1, text: 'pizza', correct: true }] },
     { artist: 1, words: ['rocket', 'snail', 'castle'], picked: 0, doodle: 'M50 10 q12 18 8 40 h-16 q-4 -22 8 -40 M42 50 l-8 12 M58 50 l8 12 M48 50 v10', chat: [{ seat: 2, text: 'pencil?' }, { seat: 0, text: 'rocket', correct: true }] }
   ];
   for (const turn of turns) {
-    steps.push({ phase: 'pick', caption: `${ACTORS[turn.artist].name} picks one of ${settings.wordChoices} words to draw. only they see them.`, cards: [], artist: turn.artist, words: turn.words.slice(0, Math.max(1, Math.min(3, settings.wordChoices))), picked: turn.picked });
-    steps.push({ phase: 'guess', caption: `${ACTORS[turn.artist].name} draws while everyone else guesses in chat. faster guesses score more.${settings.revealSlope ? ' letters show up over time.' : ''}`, cards: [{ stream: 0, seat: turn.artist, content: { type: 'sketch', strokes: [{ d: turn.doodle, color: turn.artist, fresh: true }] } }], artist: turn.artist, words: [turn.words[turn.picked]], chat: turn.chat, timer: 1 });
+    steps.push({ phase: 'pick', caption: `${ACTORS[turn.artist].name} picks one of ${settings.wordChoices} ${songs ? 'songs to play' : 'words to draw'}. only they see them.`, cards: [], artist: turn.artist, words: turn.words.slice(0, Math.max(1, Math.min(3, settings.wordChoices))), picked: turn.picked });
+    steps.push({ phase: 'guess', caption: `${ACTORS[turn.artist].name} ${songs ? 'plays it on the keyboard while everyone else listens and guesses the title' : 'draws while everyone else guesses'} in chat. faster guesses score more.${settings.revealSlope ? ' letters show up over time.' : ''}`, cards: [{ stream: 0, seat: turn.artist, content: { type: 'sketch', strokes: [{ d: turn.doodle, color: turn.artist, fresh: true }] } }], artist: turn.artist, words: [turn.words[turn.picked]], chat: turn.chat, timer: 1 });
   }
-  steps.push({ phase: 'standings', caption: 'after everyone has drawn, the highest score wins.', cards: [] });
+  steps.push({ phase: 'standings', caption: `after everyone has ${songs ? 'played' : 'drawn'}, the highest score wins.`, cards: [] });
   return { seats, steps };
 }
 
 /** The settings in plain words, for the guide page. */
 export function describe(settings: Settings): string[] {
   if (settings.type === 'words') return [`${settings.wordChoices} word choices, ${settings.drawSeconds} s to draw.`, settings.showLength ? 'guessers see how many letters the word has.' : 'the word length stays hidden.'];
+  if (settings.type === 'songs') return [`${settings.wordChoices} song choices, ${settings.drawSeconds} s to play.`, 'the artist plays a grid keyboard (keys 0–b, a column per octave); listeners only set their volume.', 'titles are guessed without special characters; case and accents don’t matter.', settings.showLength ? 'guessers see how many letters the title has.' : 'the title length stays hidden.'];
   const notes: string[] = [];
   const pattern = settings.pattern === 'texts' ? 'every round is writing.' : settings.pattern === 'sketches' ? `${settings.firstKind === 'text' ? 'a written prompt, then' : 'every round is'} drawing.` : `rounds take turns: ${settings.firstKind === 'text' ? 'write, draw, write…' : 'draw, write, draw…'}`;
   notes.push(pattern);

@@ -1,4 +1,5 @@
 import type { EntryKind, Settings } from './types';
+import { isTurnGame } from './lists';
 
 /** Players per seat: 1 alone, 0 everyone together. */
 export function teamsOf(ids: string[], size: number): string[][] {
@@ -12,7 +13,7 @@ export function teamsOf(ids: string[], size: number): string[][] {
 }
 
 /** Seats for `players` players (teams count once). */
-export const seatCount = (settings: Settings, players: number) => settings.type === 'words' ? Math.max(1, players) : Math.max(1, teamsOf(Array.from({ length: players }, (_, i) => String(i)), settings.teamSize).length);
+export const seatCount = (settings: Settings, players: number) => isTurnGame(settings) ? Math.max(1, players) : Math.max(1, teamsOf(Array.from({ length: players }, (_, i) => String(i)), settings.teamSize).length);
 
 /** The kind of round `round` would be without bookends. */
 function patternKind(settings: Settings, round: number): EntryKind {
@@ -24,9 +25,9 @@ function patternKind(settings: Settings, round: number): EntryKind {
 
 /** Rounds actually played for `players` players. Bookends end on a written line, so they may add one. */
 export function totalRounds(settings: Settings, players: number) {
-  const seats = settings.type === 'words' ? Math.max(1, players) : seatCount(settings, players);
+  const seats = isTurnGame(settings) ? Math.max(1, players) : seatCount(settings, players);
   let total = Math.max(1, Math.floor(settings.perPlayer ? settings.rounds * seats : settings.rounds));
-  if (settings.type !== 'words' && settings.bookend) {
+  if (!isTurnGame(settings) && settings.bookend) {
     total = Math.max(2, total);
     if (settings.pattern === 'alternate' && patternKind(settings, total - 1) !== 'text') total++;
   }

@@ -7,6 +7,10 @@
   import Avatar from './Avatar.svelte';
   import ConfirmLeave from './ConfirmLeave.svelte';
   import WordChat from './WordChat.svelte';
+  import SongPlay from '../music/ui/SongPlay.svelte';
+  import SongListen from '../music/ui/SongListen.svelte';
+  import { playRecording, replay, stopReplay } from '../music/audio.svelte';
+  import { composerOf } from '../game/songs';
   import { session } from '../game/session.svelte';
   import { newSketch, sketchDataUrl, sketchPreviewUrl, hasInk } from '../game/images';
   import type { Phase } from '../game/types';
@@ -21,6 +25,9 @@
   const artistName = $derived(session.player(phase.artist)?.name ?? 'someone');
   const localDeadline = $derived(session.local(phase.deadline));
   const drawing = $derived(artist && phase.name === 'draw');
+  /** Guess the song: the artist plays the word (a song title) instead of drawing it. */
+  const songs = untrack(() => session.shared?.settings.type === 'songs');
+  const verb = songs ? 'playing' : 'drawing';
   const choices = $derived(session.choices?.turn === turn ? session.choices.words : []);
   const word = $derived(session.word?.turn === turn ? session.word.word : '');
   const frame = $derived(session.frame?.turn === turn ? session.frame.image : undefined);
@@ -34,7 +41,7 @@
   // ------------------------------------------------------------------ the artist's canvas
   let editor = $state.raw<VisualEditor>();
   $effect(() => {
-    if (drawing && !editor) untrack(() => { editor = newSketch(shared.settings.canvasWidth, shared.settings.canvasHeight); });
+    if (drawing && !editor && !songs) untrack(() => { editor = newSketch(shared.settings.canvasWidth, shared.settings.canvasHeight); });
   });
   // While drawing, send a small preview about once a second whenever the picture changed.
   $effect(() => {
@@ -61,10 +68,22 @@
 
   // ------------------------------------------------------------------ chat ticker (artist)
   const ticker = $derived(session.chat.slice(-24));
+  const composer = $derived(songs ? composerOf(shared.settings.playlist, phase.name === 'turnEnd' ? phase.word : word) : undefined);
+  onDestroy(stopReplay);
 </script>
 
 {#snippet leave()}<Control keys="esc" onclick={() => leaving = true}>leave</Control>{/snippet}
 {#snippet timer()}<Timer deadline={localDeadline} />{/snippet}
+{#snippet tickerBar()}
+  <div class="ticker" aria-label="chat" aria-live="polite">
+    <div class="ticker-items">
+      {#each ticker as line (line.id)}
+        <span class={`tick ${line.kind}`} class:inner={line.inner}>{#if line.kind === 'chat'}<strong class="who">{line.name}</strong>{/if}{line.text}</span>
+      {/each}
+    </div>
+  </div>
+{/snippet}
+{#snippet guessedStatus()}<span class="muted status" role="status">{guessedCount}/{guessers.length} guessed</span>{/snippet}
 {#snippet turnLabel()}<span class="muted turn-label">turn {turn + 1}/{phase.total}</span>{/snippet}
 
 {#snippet hint()}
@@ -80,7 +99,7 @@
       <span class="muted count">{phase.hint.length}</span>
     {:else if phase.hint.shown.length}
       <span class="loose">… {phase.hint.shown.map(([, char]) => char === ' ' ? '_' : char).join(' … ')} …</span>
-    {:else}<span class="muted">guess the word</span>{/if}
+    {:else}<span class="muted">guess the {songs ? 'song' : 'word'}</span>{/if}
   {/if}
 {/snippet}
 
@@ -91,7 +110,7 @@
       <li class:guessed={points !== undefined} class:me={player.id === session.selfId}>
         <Avatar id={player.id} name={player.name} src={session.avatars[player.id]} size={0.7} />
         <span class="name">{player.name}</span>
-        {#if player.id === phase.artist}<span class="tag">drawing</span>{/if}
+        {#if player.id === phase.artist}<span class="tag">{verb}</span>{/if}
         <span class="spacer"></span>
         {#if points !== undefined}<span class="gain">+{points}</span>{/if}
         <strong class="score">{shared.scores?.[player.id] ?? 0}</strong>
@@ -100,30 +119,33 @@
   </ol>
 {/snippet}
 
-{#if drawing && editor}
+{#if drawing && songs}
+  <SongPlay title={word} {composer} onnote={(note) => session.sendNote(turn, note)}>
+    {#snippet leading()}{@render leave()}{@render timer()}{/snippet}
+    {#snippet trailing()}{@render guessedStatus()}{@render turnLabel()}{/snippet}
+    {#snippet chat()}<div class="ticker-row">{@render tickerBar()}</div>{/snippet}
+  </SongPlay>
+{:else if drawing && editor}
   <div class="sketch-round">
     <div class="prompt">
       <span class="word-line"><span class="muted">draw</span> <strong class="word">{word}</strong></span>
-      <div class="ticker" aria-label="chat" aria-live="polite">
-        <div class="ticker-items">
-          {#each ticker as line (line.id)}
-            <span class={`tick ${line.kind}`} class:inner={line.inner}>{#if line.kind === 'chat'}<strong class="who">{line.name}</strong>{/if}{line.text}</span>
-          {/each}
-        </div>
-      </div>
+      {@render tickerBar()}
     </div>
     <SketchCanvas {editor} slots={shared.settings.brushSlots}>
       {#snippet leading()}{@render leave()}{@render timer()}{/snippet}
-      {#snippet trailing()}<span class="muted status" role="status">{guessedCount}/{guessers.length} guessed</span>{@render turnLabel()}{/snippet}
+      {#snippet trailing()}{@render guessedStatus()}{@render turnLabel()}{/snippet}
     </SketchCanvas>
   </div>
 {:else if phase.name === 'choose' && artist}
   <div class="page">
     <div class="toolbar">{@render leave()}{@render timer()}{@render turnLabel()}</div>
-    <h1>pick a word to draw</h1>
+    <h1>{songs ? 'pick a song to play' : 'pick a word to draw'}</h1>
     {#if choices.length}
       <div class="row choices">
-        {#each choices as choice, index (choice)}<Control onclick={() => session.chooseWord(turn, index)}>{choice}</Control>{/each}
+        {#each choices as choice, index (choice)}
+          {@const by = songs ? composerOf(shared.settings.playlist, choice) : undefined}
+          <Control onclick={() => session.chooseWord(turn, index)}>{choice}{#if by}<span class="muted by"> · {by}</span>{/if}</Control>
+        {/each}
       </div>
       <p class="muted">time runs out and one is picked for you.</p>
     {:else}<p class="muted" aria-live="polite">getting words…</p>{/if}
@@ -131,9 +153,13 @@
 {:else if phase.name === 'turnEnd'}
   <div class="page">
     <div class="toolbar">{@render leave()}{@render timer()}{@render turnLabel()}</div>
-    <p class="kicker">{artistName}{artist ? ' (you)' : ''} drew</p>
+    <p class="kicker">{artistName}{artist ? ' (you)' : ''} {songs ? 'played' : 'drew'}</p>
     <h1 class="reveal-word">{phase.word || 'nothing (the turn was skipped)'}</h1>
-    {#if finished?.image ?? frame}<img class="picture" src={finished?.image ?? frame} alt={`drawing of ${phase.word}`} />{/if}
+    {#if composer}<p class="muted composer-line">{composer}</p>{/if}
+    {#if songs && finished?.notes?.length}
+      {@const key = `turn:${turn}`}
+      <div class="row"><Control onclick={() => replay.key === key ? stopReplay() : playRecording(key, finished.notes ?? [])}>{replay.key === key ? 'stop' : 'replay'}</Control></div>
+    {:else if !songs && (finished?.image ?? frame)}<img class="picture" src={finished?.image ?? frame} alt={`drawing of ${phase.word}`} />{/if}
     {@render scoreboard()}
   </div>
 {:else}
@@ -146,7 +172,9 @@
     </div>
     <div class="guess-body">
       <div class="stage">
-        {#if phase.name === 'choose'}
+        {#if songs}
+          <SongListen status={phase.name === 'choose' ? `${artistName} is picking a song…` : `${artistName} is playing…`} />
+        {:else if phase.name === 'choose'}
           <p class="waiting" aria-live="polite">{artistName} is picking a word…</p>
         {:else if frame}
           <img class="picture live" src={frame} alt={`${artistName}'s drawing in progress`} />
@@ -177,6 +205,9 @@
   .tick.correct, .tick.inner { color: #2b9348; font-weight: 700; }
   .tick.system { opacity: .6; font-style: italic; }
   .tick.close { color: var(--accent-2); }
+  .ticker-row { display: flex; padding: 2px max(8px, calc(var(--min-box) / 4)); }
+  .by { font-size: .8em; }
+  .composer-line { margin: 0 !important; }
   .status, .turn-label { padding-inline: .5ch; white-space: nowrap; }
 
   .kicker { margin-top: calc(var(--min-box) / 2) !important; opacity: .7; }

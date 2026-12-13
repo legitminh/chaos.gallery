@@ -4,6 +4,9 @@
   import Avatar from './Avatar.svelte';
   import Overlay from './Overlay.svelte';
   import ModeGuide from './guide/ModeGuide.svelte';
+  import ListEditor from './ListEditor.svelte';
+  import { PLAYLISTS, playlistOf } from '../game/songs';
+  import { isTurnGame } from '../game/lists';
   import { session } from '../game/session.svelte';
   import { totalRounds, seatCount, patternLabel, CODE_PATTERN } from '../game/rules';
   import { PRESETS, presetOf, applyPreset, type Preset, type AddOn, type Pattern, type Speed, type Settings } from '../game/types';
@@ -30,7 +33,9 @@
   }
   const link = $derived(shared ? `${location.origin}${location.pathname}?join=${shared.code}` : '');
   const seconds = (value: number) => `${value} s`;
-  const words = $derived(settings?.type === 'words');
+  /** The turn modes: guess the word, guess the song. */
+  const words = $derived(!!settings && isTurnGame(settings));
+  const songs = $derived(settings?.type === 'songs');
   const preset = $derived(settings ? presetOf(settings) : undefined);
   const typeLabel = $derived(preset?.label ?? 'custom');
   const test = $derived(!!settings?.test);
@@ -160,11 +165,20 @@
             format={(value) => settings.perPlayer ? `× ${value}` : String(value)} onchange={(value) => session.updateSettings({ rounds: value })} />
           <Control onclick={() => session.updateSettings({ perPlayer: !settings.perPlayer, rounds: 1 })} aria-pressed={settings.perPlayer}>rounds × players: {settings.perPlayer ? 'on' : 'off'}</Control>
         {:else}<strong>{settings.perPlayer ? `× ${settings.rounds} players` : settings.rounds}</strong>{/if}
-        {#if words}<span class="muted">= {rounds} {rounds === 1 ? 'turn' : 'turns'} now (one drawing each)</span>
+        {#if words}<span class="muted">= {rounds} {rounds === 1 ? 'turn' : 'turns'} now (one {songs ? 'song' : 'drawing'} each)</span>
         {:else}<span class="muted">= {rounds} {rounds === 1 ? 'round' : 'rounds'} now ({patternLabel(settings)}{seatTotal !== shared.players.length ? `, ${seatTotal} ${seatTotal === 1 ? 'team' : 'teams'}` : ''})</span>{/if}
       </div>
       {/if}
       {#if words}
+        {#if songs}
+        <div class="row">
+          <span class="stream-label">playlist</span>
+          {#if host}
+            <SubKeyframe label={`playlist: ${playlistOf(settings.playlist).label}`} items={PLAYLISTS.map((list) => ({ id: list.id, label: list.id === settings.playlist ? `${list.label} ✓` : list.label, on_select: () => session.updateSettings({ playlist: list.id }) }))} />
+          {:else}<strong>{playlistOf(settings.playlist).label}</strong>{/if}
+          <span class="muted">{playlistOf(settings.playlist).songs.length} songs</span>
+        </div>
+        {:else}
         <div class="row">
           <span class="stream-label">language</span>
           {#if host}
@@ -180,6 +194,8 @@
           {/each}
           <span class="muted">{bankSize} words</span>
         </div>
+        {/if}
+        <ListEditor {settings} {host} />
         <div class="row">
           <span class="stream-label">choices</span>
           {#if host}<NumberBox value={settings.wordChoices} min={1} max={10} step={1} width="4ch" label="word choices" onchange={(value) => session.updateSettings({ wordChoices: value })} />
@@ -187,8 +203,8 @@
           <span class="stream-label">pick time</span>
           {#if host}<NumberBox value={settings.chooseSeconds} min={3} max={120} step={1} width="5ch" label="pick seconds" format={seconds} onchange={(value) => session.updateSettings({ chooseSeconds: value })} />
           {:else}<strong>{seconds(settings.chooseSeconds)}</strong>{/if}
-          <span class="stream-label">draw time</span>
-          {#if host}<NumberBox value={settings.drawSeconds} min={10} max={900} step={5} width="5ch" label="draw seconds" format={seconds} onchange={(value) => session.updateSettings({ drawSeconds: value })} />
+          <span class="stream-label">{songs ? 'play time' : 'draw time'}</span>
+          {#if host}<NumberBox value={settings.drawSeconds} min={10} max={900} step={5} width="5ch" label={songs ? 'play seconds' : 'draw seconds'} format={seconds} onchange={(value) => session.updateSettings({ drawSeconds: value })} />
           {:else}<strong>{seconds(settings.drawSeconds)}</strong>{/if}
         </div>
         <div class="row">
@@ -281,6 +297,7 @@
       </div>
       {/if}
       {/if}
+      {#if !songs}
       <div class="row">
         <span class="stream-label">canvas</span>
         {#if host}
@@ -296,6 +313,7 @@
         {:else}<strong>{brushSlotCount(settings.brushSlots)}</strong>{/if}
         <span class="muted">each slot keeps its own color, brush type, size and opacity</span>
       </div>
+      {/if}
     </div>
 
     <div class="row start">

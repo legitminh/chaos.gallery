@@ -1,8 +1,10 @@
 /** Everything the players share. The host owns it; peers hold a replica so anyone can take over. */
 
 import type { Language, WordTag } from './words';
+import type { PlaylistId } from './songs';
+import type { ListSource } from './lists';
 
-export type GameType = 'sequential' | 'words';
+export type GameType = 'sequential' | 'words' | 'songs';
 
 /** Which kind each chain round is: text and sketch in turn, sketches after the first round, or text only. */
 export type Pattern = 'alternate' | 'sketches' | 'texts';
@@ -35,6 +37,13 @@ export interface Settings {
   revealSlope: number;
   wordTags: WordTag[];
   language: Language;
+  /** Guess the song: the built-in playlist. */
+  playlist: PlaylistId;
+  /** Where answers come from: the built-in list, the host's custom list, or both. */
+  listSource: ListSource;
+  /** The host's custom lists, one entry per string. */
+  customWords: string[];
+  customSongs: string[];
   /** Chain modifiers (sequential games). */
   pattern: Pattern;
   firstKind: EntryKind;
@@ -66,6 +75,7 @@ export const DEFAULT_SETTINGS: Settings = {
   voteArt: true, voteArtSeconds: 22.5, votePrompt: true, votePromptSeconds: 22.5,
   canvasWidth: 4096, canvasHeight: 3072,
   wordChoices: 3, chooseSeconds: 15, drawSeconds: 80, showLength: true, revealSlope: 0, wordTags: ['noun', 'verb', 'adj'], language: 'en',
+  playlist: 'classical', listSource: 'bank', customWords: [], customSongs: [],
   pattern: 'alternate', firstKind: 'text', peekSeconds: 0, blind: false, addOn: 'off', animation: false, frameMs: 250,
   bookend: false, icebreaker: false, teamSize: 1, speed: 'steady', test: false, privateLobby: false, brushSlots: 4
 };
@@ -89,7 +99,8 @@ export const PRESETS: Preset[] = [
   { id: 'icebreaker', label: 'icebreaker', about: 'answer a question about yourself; your answer is the first prompt.', patch: { ...PLAIN, icebreaker: true } },
   { id: 'tagteam', label: 'tag team', about: 'pairs share one live canvas and one place in the chain.', patch: { ...PLAIN, teamSize: 2 } },
   { id: 'test', label: 'test', about: 'free drawing with no timer, until the host exits. good for trying the tools.', patch: { ...PLAIN, firstKind: 'sketch', rounds: 1, perPlayer: false, speed: 'host', test: true } },
-  { id: 'words', label: 'guess the word', about: 'one player draws a secret word while everyone else guesses in chat.', patch: { type: 'words' } }
+  { id: 'words', label: 'guess the word', about: 'one player draws a secret word while everyone else guesses in chat.', patch: { type: 'words' } },
+  { id: 'songs', label: 'guess the song', about: 'one player plays a secret song on a keyboard while everyone else listens and guesses in chat.', patch: { type: 'songs' } }
 ];
 
 /** The preset the settings match, if any. */
@@ -153,8 +164,11 @@ export interface ChatLine {
   inner?: boolean;
 }
 
-/** A finished guess-the-word drawing. */
-export interface Drawing { turn: number; word: string; author: string; authorName: string; image?: string }
+/** A key the guess-the-song artist pressed (`on`) or released; `at` is ms on the artist's clock, `id` pairs a press with its release. */
+export interface NoteEvent { id: number; midi: number; on: boolean; at: number; instrument?: string }
+
+/** A finished guess-the-word drawing, or a guess-the-song performance (`notes`). */
+export interface Drawing { turn: number; word: string; author: string; authorName: string; image?: string; notes?: NoteEvent[] }
 
 export interface Shared {
   code: string;
@@ -189,6 +203,8 @@ export type PeerMessage =
   /** The artist's live canvas (downscaled), and the full drawing when the turn ends. */
   | { t: 'frame'; turn: number; image: string }
   | { t: 'drawing'; turn: number; image?: string }
+  /** Guess the song: the artist's keys, live. */
+  | { t: 'note'; turn: number; note: NoteEvent }
   /** Tag team: changed canvas tiles, for teammates. */
   | { t: 'tiles'; round: number; data: string }
   /** A player who isn't the host suggests a game type (a preset id) in the lobby. */
@@ -206,6 +222,7 @@ export type HostMessage =
   | { t: 'choices'; turn: number; words: string[] }
   | { t: 'word'; turn: number; word: string }
   | { t: 'frame'; turn: number; image: string }
+  | { t: 'note'; turn: number; note: NoteEvent }
   | { t: 'chat'; line: ChatLine }
   /** Adds drawings to the gallery; `reset` starts a new game's gallery (and chat). */
   | { t: 'gallery'; drawings: Drawing[]; reset?: boolean }

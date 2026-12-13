@@ -2,7 +2,7 @@
 
 A peer-to-peer party game for the browser: write a prompt, sketch the one you get, describe the sketch you get, pass it on. When the streams are revealed, everyone votes for the best art and the best prompt.
 
-Other modes are presets over modifiers the host can mix in the lobby: from memory, blindfold, pile on, fill the gap, flipbook, story, masterpiece, bookends, icebreaker, tag team (a shared live canvas), test (untimed free draw) and guess the word. Round timers can stay steady, speed up, slow down, or be left to the host.
+Other modes are presets over modifiers the host can mix in the lobby: from memory, blindfold, pile on, fill the gap, flipbook, story, masterpiece, bookends, icebreaker, tag team (a shared live canvas), test (untimed free draw), guess the word, and guess the song (one player plays a secret song on a grid keyboard from [nha.code](https://github.com/legitminh/nha.code) while everyone listens and guesses). Both guessing modes take a custom list from the host, and anyone can export the list as a text file. Round timers can stay steady, speed up, slow down, or be left to the host.
 
 - **App**: SvelteKit (static, hash-routed single page, installable PWA), [Keyflow](https://github.com/legitminh/keyflow) for the keyboard-first UI, [visual.editor](https://github.com/legitminh/visual.editor) as the drawing engine. The sketch UI is adapted from notework.
 - **Networking**: the host's browser is authoritative. Players connect to it over WebRTC data channels. Every player keeps a replica of the game, so if the host leaves, the next player to have joined takes over.
@@ -26,6 +26,8 @@ Open two browser tabs to play against yourself. In dev builds, `chaos` in the co
 | --- | --- |
 | `src/lib/game/session.svelte.ts` | lobby + game state machine (host authority, replication, host migration) |
 | `src/lib/game/rules.ts` | rounds, stream rotation, round kinds, timers |
+| `src/lib/game/lists.ts`, `songs.ts` | guessing lists: word banks, playlists, the host's custom list |
+| `src/lib/music/` | guess the song: keyboard, audio engine and samples (from nha.code; samples in `static/audio`, CC BY 3.0) |
 | `src/lib/game/live.ts` | tag team: canvas tiles shared between teammates |
 | `src/lib/net/` | signaling client, WebRTC peer with chunked messages |
 | `src/lib/sketch/` | drawing UI (from notework) |
