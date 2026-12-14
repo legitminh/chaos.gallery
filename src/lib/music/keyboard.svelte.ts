@@ -1,9 +1,10 @@
 /**
  * Guess the song: each player's keyboard and listening preferences (from nha.code's keyboard pane),
- * kept in this browser. Nothing here is shared with the lobby.
+ * kept in this browser (and with the player's account when signed in). Nothing here is shared with the lobby.
  */
 import { parseOctaveRange } from './notes';
 import { instrumentById } from './audio/instruments';
+import { onPlayerDataReplaced } from '../storage';
 
 const KEY = 'chaos-gallery:keyboard';
 export const SIDES = ['top', 'right', 'bottom', 'left'] as const;
@@ -50,6 +51,7 @@ function load(): KeyboardPrefs {
 }
 
 export const keyboard = $state<KeyboardPrefs>(typeof localStorage === 'undefined' ? structuredClone(DEFAULT_KEYBOARD) : load());
+onPlayerDataReplaced(() => Object.assign(keyboard, load()));
 
 export function setKeyboard(patch: Partial<KeyboardPrefs>) {
   Object.assign(keyboard, patch);

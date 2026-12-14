@@ -1,6 +1,6 @@
-/** The local player's name and avatar, saved in this browser. */
+/** The local player's name and avatar, saved in this browser (and to their account when signed in). */
+import { PROFILE_KEY as KEY, onPlayerDataReplaced } from './storage';
 
-const KEY = 'chaos-gallery:profile';
 const AVATAR_SIZE = 96;
 
 const ADJECTIVES = ['sleepy', 'wobbly', 'sneaky', 'grumpy', 'fuzzy', 'soggy', 'cosmic', 'tiny', 'loud', 'shy', 'dizzy', 'crispy', 'spicy', 'jolly', 'clumsy', 'sly', 'bouncy', 'moody', 'brave', 'feral'];
@@ -19,6 +19,7 @@ function load(): { name: string; avatar?: string } {
 
 export const profile = $state(load());
 saveProfile();
+onPlayerDataReplaced(() => { const next = load(); profile.name = next.name; profile.avatar = next.avatar; saveProfile(); });
 
 export function saveProfile() {
   try { localStorage.setItem(KEY, JSON.stringify({ name: profile.name, avatar: profile.avatar })); } catch { /* unavailable */ }

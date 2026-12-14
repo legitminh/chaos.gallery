@@ -27,9 +27,9 @@
       <span>signed in{account.email ? ` as ${account.email}` : ''}</span>
       <Control onclick={() => run(signOut)} disabled={busy}>sign out</Control>
     </div>
-    <p class="muted">your name and avatar are saved to your account.</p>
+    <p class="muted">your name, avatar and preferences are saved to your account. signing out clears them from this browser.</p>
   {:else if step === 'choose'}
-    <p class="muted">sign in to keep your name and avatar on every device. you can play without it.</p>
+    <p class="muted">sign in to keep your name, avatar and preferences on every device. you can play without it.</p>
     {#if lobby}<p class="muted">google reloads the page and rejoins lobby {lobby}{!session.isHost ? '' : (session.shared?.players.length ?? 0) > 1 ? ' (another player takes over as host)' : ', but you are alone, so the lobby closes'}. email keeps you here.</p>{/if}
     <div class="row">
       <Control onclick={() => run(() => signInWithGoogle(lobby))} disabled={busy}>sign in with google</Control>

@@ -1,5 +1,6 @@
 <script module lang="ts">
-  /** Color schemas offered by the dropdown; the choice is kept on this device. */
+  import { onPlayerDataReplaced } from '../storage';
+  /** Color schemas offered by the dropdown; the choice is kept with the player's other preferences. */
   export type ColorSchema = 'hsv' | 'rgb' | 'oklch' | 'hex';
   export const COLOR_SCHEMAS: readonly ColorSchema[] = ['hsv', 'rgb', 'oklch', 'hex'];
   const SCHEMA_KEY = 'brush-color-schema';
@@ -8,6 +9,7 @@
     return 'hsv';
   }
   const schemaState = $state({ value: (typeof localStorage === 'undefined' ? 'hsv' : loadSchema()) as ColorSchema });
+  onPlayerDataReplaced(() => { schemaState.value = loadSchema(); });
   function setSchema(schema: ColorSchema) {
     schemaState.value = schema;
     try { localStorage.setItem(SCHEMA_KEY, schema); } catch { /* lasts this visit */ }

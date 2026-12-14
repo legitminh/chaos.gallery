@@ -1,6 +1,6 @@
 # Accounts: sign in with Google or email
 
-Signing in is optional. It saves a player's name and avatar so they follow them to any browser. Games stay peer to peer and never go through the account server.
+Signing in is optional. It saves a player's name, avatar and preferences (host settings, brushes, palette, theme, size and the like) so they follow them to any browser. Games stay peer to peer and never go through the account server.
 
 Accounts run on **Supabase** (free plan). Until `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` are set, the sign-in box is hidden and everything works as before.
 
@@ -16,7 +16,7 @@ The catches with the free plan:
 ## 1. Create the Supabase project
 
 1. Sign up at [supabase.com](https://supabase.com) and create a project on the free plan. Pick the region closest to most players.
-2. Open **SQL Editor**, paste the contents of [`supabase/schema.sql`](../supabase/schema.sql) and run it. This creates the `profiles` table, where each player can read and change only their own row.
+2. Open **SQL Editor**, paste the contents of [`supabase/schema.sql`](../supabase/schema.sql) and run it. This creates the `profiles` table, where each player can read and change only their own row. If you ran an older version of the file, run it again to add the `config` column for preferences; until then, preferences fail to save.
 3. Open **Project Settings → API Keys**. Copy the **Project URL** (`https://<ref>.supabase.co`) and the **publishable key** (`sb_publishable_…`). The publishable key is meant to be public: the database's row rules protect the data. Never put the `secret` / `service_role` key in the app.
 
 ## 2. Allow the app's addresses
@@ -91,8 +91,8 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_…
 
 ## How it behaves
 
-- On first sign-in, the name and avatar already in the browser are saved to the account.
-- On later sign-ins, on any device, the account's saved name and avatar replace the browser's.
-- Edits while signed in are saved to the account about a second after the player stops typing.
-- Signing out keeps the current name and avatar in the browser.
+- On first sign-in, the name, avatar and preferences already in the browser are saved to the account.
+- On later sign-ins, on any device, the account's saved name, avatar and preferences replace the browser's.
+- Name and avatar edits while signed in are saved to the account about a second after the player stops typing; other preference changes within a few seconds.
+- Signing out (or the session ending) wipes the name, avatar and preferences from the browser, and the player starts over with a new random name and default settings. Nothing from one account carries over to the next sign-in.
 - Players in the same lobby never see each other's email addresses. Only the name and avatar are shared, as before.

@@ -1,16 +1,21 @@
 /**
- * Optional sign-in (Google, or a one-time code by email) through Supabase, so a player's name and avatar
- * follow them to other browsers. Playing never needs an account: without VITE_SUPABASE_URL and
- * VITE_SUPABASE_PUBLISHABLE_KEY the sign-in UI is hidden and profiles stay in this browser only.
+ * Optional sign-in (Google, or a one-time code by email) through Supabase, so a player's name, avatar and
+ * preferences follow them to other browsers. They belong to the account: signing in replaces this browser's
+ * copy with the account's, and signing out wipes them from the browser. Playing never needs an account:
+ * without VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY the sign-in UI is hidden and everything stays
+ * in this browser only.
  */
 import type { SupabaseClient, User } from '@supabase/supabase-js';
-import { profile, saveProfile } from './profile.svelte';
+import { profile } from './profile.svelte';
+import { PROFILE_KEY, dataOwner, playerConfig, playerDataReplaced, replacePlayerData, setDataOwner } from './storage';
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
 const SAVE_DELAY = 800;
 /** The lobby code to rejoin after Google sends the player back, since that sign-in leaves the page. */
 const REJOIN_KEY = 'chaos-gallery:rejoin';
+/** How often to look for preference changes to save while signed in. */
+const CHECK_INTERVAL = 5000;
 
 /** Whether this build has a Supabase project to sign in to. */
 export const accountsEnabled = !!(URL_ && KEY);
@@ -19,6 +24,11 @@ export const account = $state<{ ready: boolean; email?: string; id?: string; err
 
 let client: Promise<SupabaseClient> | undefined;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+/** The account whose data this browser now holds, once loaded; saving waits for it so a failed load overwrites nothing. */
+let loadedId: string | undefined;
+/** What was last saved to the account, to skip saves that change nothing. */
+let lastSaved = '';
+let saving: Promise<void> | undefined;
 /** Called after a signed-in profile is loaded, so the game can tell other players about the new name. */
 let onLoaded: () => void = () => {};
 
@@ -45,6 +55,9 @@ export async function initAccount(loaded: () => void) {
     });
     // Resolves after any ?code= from Google has been exchanged for a session.
     await auth.getSession();
+    // Preferences are saved in many places (Keyflow's among them), so look for changes rather than hook each one.
+    setInterval(() => void saveRemote(), CHECK_INTERVAL);
+    addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') void saveRemote(); });
   } catch (error) {
     account.error = message(error);
   } finally {
@@ -63,29 +76,53 @@ async function setUser(user: User | undefined, load: boolean) {
   const changed = user?.id !== account.id;
   account.id = user?.id;
   account.email = user?.email;
-  if (user && changed && load) await loadProfile(user.id);
-}
-
-/** Use the saved profile if this account has one; otherwise keep the one in this browser and save it. */
-async function loadProfile(id: string) {
-  const db = await supabase();
-  const { data, error } = await db.from('profiles').select('name, avatar').eq('id', id).maybeSingle();
-  if (error) { account.error = `could not load your profile: ${error.message}`; return; }
-  if (data) {
-    if (data.name) profile.name = data.name;
-    profile.avatar = data.avatar ?? undefined;
-    saveProfile();
-    onLoaded();
-  } else {
-    await saveRemote();
+  if (!user) {
+    const owned = loadedId || dataOwner();
+    loadedId = undefined;
+    // Signed out (here, in another tab, or the session ended while away): the account's data leaves with it.
+    if (owned) replaceLocal({});
+  } else if (changed && load) {
+    await loadProfile(user.id);
   }
 }
 
+/** Swap this browser's player data for `data` (empty: fresh defaults and a new random name). */
+function replaceLocal(data: Record<string, unknown>) {
+  clearTimeout(saveTimer);
+  replacePlayerData(data);
+  setDataOwner(undefined);
+  playerDataReplaced();
+  onLoaded();
+}
+
+/** Use the account's saved profile and preferences if it has them; otherwise save this browser's to it. */
+async function loadProfile(id: string) {
+  // Data left by another account never reaches this one.
+  if (dataOwner() && dataOwner() !== id) replaceLocal({});
+  const db = await supabase();
+  // `*` so a database without the newer `config` column still loads.
+  const { data, error } = await db.from('profiles').select('*').eq('id', id).maybeSingle();
+  if (error) { account.error = `could not load your profile: ${error.message}`; return; }
+  if (account.id !== id) return;
+  if (data) replaceLocal({ ...(data.config ?? {}), [PROFILE_KEY]: JSON.stringify({ name: data.name ?? '', avatar: data.avatar ?? undefined }) });
+  setDataOwner(id);
+  loadedId = id;
+  lastSaved = data ? saved() : '';
+  await saveRemote();
+}
+
+const saved = () => JSON.stringify({ name: profile.name.trim().slice(0, 24), avatar: profile.avatar ?? null, config: playerConfig() });
+
 async function saveRemote() {
-  if (!account.id) return;
-  const { error } = await (await supabase()).from('profiles')
-    .upsert({ id: account.id, name: profile.name.trim().slice(0, 24), avatar: profile.avatar ?? null, updated_at: new Date().toISOString() });
-  if (error) account.error = `could not save your profile: ${error.message}`;
+  if (saving) await saving;
+  const id = account.id, body = saved();
+  if (!id || id !== loadedId || body === lastSaved) return;
+  saving = (async () => {
+    const { error } = await (await supabase()).from('profiles').upsert({ id, ...JSON.parse(body), updated_at: new Date().toISOString() });
+    if (error) account.error = `could not save your profile: ${error.message}`;
+    else lastSaved = body;
+  })();
+  try { await saving; } finally { saving = undefined; }
 }
 
 /** Save the profile to the account soon, after the player stops typing. Does nothing when signed out. */
@@ -127,6 +164,8 @@ export async function verifyEmailCode(email: string, code: string) {
 export async function signOut() {
   account.error = '';
   clearTimeout(saveTimer);
+  // Save the last edits first: once signed out they are wiped from this browser.
+  await saveRemote();
   const { error } = await (await supabase()).auth.signOut();
   if (error) account.error = message(error);
 }

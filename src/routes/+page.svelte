@@ -12,6 +12,7 @@
   import WordResults from '../lib/components/WordResults.svelte';
   import { session } from '../lib/game/session.svelte';
   import { initAccount, takeRejoin } from '../lib/account.svelte';
+  import { KEYFLOW_OPTIONS } from '../lib/preferences';
 
   type Screen = '#home' | '#settings' | '#lobby' | '#game';
   const SCREENS: Screen[] = ['#home', '#settings', '#lobby', '#game'];
@@ -30,7 +31,7 @@
     if (import.meta.env.DEV) Object.assign(window, { chaos: session });
     const changed = () => { const next = location.hash as Screen; hash = SCREENS.includes(next) ? next : '#home'; };
     addEventListener('hashchange', changed);
-    // A signed-in player's saved name and avatar replace the ones in this browser.
+    // A signed-in player's saved profile and preferences replace the ones in this browser.
     void initAccount(() => session.updateProfile());
     // Shared links: ?join=CODE, or the lobby the player was in before signing in with Google.
     const params = new URLSearchParams(location.search), rejoin = takeRejoin(), code = params.get('join') ?? rejoin;
@@ -51,7 +52,7 @@
   const back = () => history.length > 1 && document.referrer === '' ? history.back() : go('#home');
 </script>
 
-<Keyflow options={{ storagePrefix: 'chaos-gallery:', keypathVisible: 'auto', themeId: 'system', minBox: 40, lockstep: false }}>
+<Keyflow options={KEYFLOW_OPTIONS}>
   <Document scrollKeys={screen === '#game' && fullScreen ? false : {}}>
     <main class:game={screen === '#game'} aria-label="chaos gallery">
       {#if screen === '#settings'}<Settings back={() => go('#home')} />
