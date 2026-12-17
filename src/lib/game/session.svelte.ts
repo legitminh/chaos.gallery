@@ -3,7 +3,8 @@
  * broadcasts the shared state. Every peer keeps a full replica, so when the host leaves the next
  * player to have joined takes over without losing the game.
  */
-import { SignalClient, type ServerMessage, type SignalData } from '../net/signal';
+import { SignalClient, REPLACED, type ServerMessage, type SignalData } from '../net/signal';
+import { clearSeat, saveSeat, takeSeat, type Seat } from '../net/seat';
 import { Peer } from '../net/peer';
 import { profile, displayName } from '../profile.svelte';
 import { roundKind, roundSeconds, seatFor, streamFor, teamsOf, totalRounds } from './rules';
@@ -18,6 +19,9 @@ const SETTINGS_KEY = 'chaos-gallery:host-settings';
 const ROUND_GRACE = 4000;
 const VOTE_GRACE = 1500;
 const CONNECT_TIMEOUT = 20_000;
+/** How long to keep trying to reach matchmaking after a drop. It holds the seat for 15 seconds (worker/src/index.ts). */
+const RECONNECT_MS = 15_000;
+const RECONNECT_EVERY = 1000;
 /** Guess the word: how long the answer stays on screen between turns. */
 const TURN_END_MS = 5000;
 const MAX_FRAME = 2_000_000;
@@ -50,6 +54,8 @@ export class Session {
   avatars = $state<Record<string, string>>({});
   /** True once this player can talk to the host (always true for the host). */
   linked = $state(false);
+  /** The matchmaking connection dropped and is being restored; the game itself may go on meanwhile. */
+  reconnecting = $state(false);
   /** Guess the word: chat lines this player can see, the artist's live canvas, the finished drawings. */
   chat = $state.raw<ChatLine[]>([]);
   frame = $state<{ turn: number; image: string }>();
@@ -68,7 +74,11 @@ export class Session {
   /** Host clock minus ours, so deadlines read the same everywhere. */
   private clockOffset = 0;
   private signal?: SignalClient;
+  private currentSeat?: Seat;
+  /** Counts connections to a host, so one that a newer attempt overtook is dropped. */
+  private attempt = 0;
   private peers = new Map<string, Peer>();
+  private code = '';
   private timer?: ReturnType<typeof setTimeout>;
   private connectTimer?: ReturnType<typeof setTimeout>;
 
@@ -93,13 +103,64 @@ export class Session {
 
   private async open(request: { t: 'host'; isPublic?: boolean } | { t: 'join'; code?: string; random?: boolean }) {
     this.reset(); this.status = 'connecting';
-    const signal = new SignalClient();
-    this.signal = signal;
-    signal.onmessage = (message) => { if (this.signal === signal) this.onServer(message); };
-    signal.onclose = () => { if (this.signal === signal) this.fail('lost the connection to the matchmaking server.'); };
-    try { this.selfId = await signal.connect(); }
+    const signal = this.signal = this.client();
+    try { await signal.connect(); }
     catch (cause) { if (this.signal === signal) this.fail((cause as Error).message); return; }
+    if (this.signal !== signal) return;
+    this.selfId = signal.id;
     signal.send(request);
+  }
+
+  private client() {
+    const signal = new SignalClient();
+    signal.onmessage = (message) => { if (this.signal === signal) this.onServer(message); };
+    signal.onclose = (code) => {
+      if (this.signal !== signal) return;
+      if (code === REPLACED) { this.currentSeat = undefined; this.fail('this lobby was opened in another tab.'); }
+      else if (this.status === 'joined' && this.currentSeat) void this.reconnect(signal, this.currentSeat);
+      else this.fail('lost the connection to the matchmaking server.');
+    };
+    return signal;
+  }
+
+  /**
+   * After the page was closed or reloaded: take the seat back, if matchmaking still holds it (and it is in
+   * lobby `code`, when given). Resolves to whether this player is back in, or has started something else.
+   */
+  async resume(code?: string): Promise<boolean> {
+    const seat = await takeSeat();
+    if (this.status !== 'idle') return true;
+    if (!seat) return false;
+    if (code && seat.code !== code) { clearSeat(seat.id); return false; }
+    this.reset(); this.status = 'connecting';
+    const signal = this.signal = this.client();
+    let resumed = false;
+    try { resumed = await signal.connect(seat); } catch { /* unreachable: stay out */ }
+    if (this.signal !== signal) return true;
+    if (!resumed) { clearSeat(seat.id); this.leave(); return false; }
+    this.selfId = signal.id;
+    return true;
+  }
+
+  /** The matchmaking connection dropped while this page stayed open: restore it without leaving the lobby. */
+  private async reconnect(old: SignalClient, seat: Seat) {
+    this.reconnecting = true;
+    const until = Date.now() + RECONNECT_MS;
+    while (this.signal === old) {
+      const next = this.client();
+      let resumed: boolean;
+      try { resumed = await next.connect(seat, true); }
+      catch {
+        if (this.signal !== old) return;
+        if (Date.now() > until) { this.fail('lost the connection to the matchmaking server.'); return; }
+        await new Promise((resolve) => setTimeout(resolve, RECONNECT_EVERY));
+        continue;
+      }
+      if (this.signal !== old) { next.close(); return; }
+      // Away for too long: the seat is gone, but the lobby may still take us as a new player.
+      if (!resumed) { next.close(); void this.joinCode(seat.code); return; }
+      this.signal = next; this.reconnecting = false;
+    }
   }
 
   leave() {
@@ -111,6 +172,8 @@ export class Session {
 
   private reset() {
     clearTimeout(this.timer); clearTimeout(this.connectTimer); clearTimeout(this.hintTimer);
+    if (this.currentSeat) clearSeat(this.currentSeat.id);
+    this.currentSeat = undefined; this.reconnecting = false; this.attempt++;
     for (const peer of this.peers.values()) { peer.onclose = () => {}; peer.close(); }
     this.peers.clear();
     const signal = this.signal; this.signal = undefined; signal?.close();
@@ -124,21 +187,71 @@ export class Session {
       case 'error': this.fail(ERRORS[message.code] ?? 'something went wrong.'); break;
       case 'joined':
         this.status = 'joined';
-        if (message.host === this.selfId) {
-          this.shared = { code: message.code, hostId: this.selfId, players: [{ id: this.selfId, name: displayName(profile.name) }], settings: savedSettings(),
-            phase: { name: 'lobby' }, order: [], submitted: {}, votes: {}, tallies: {} };
-          if (profile.avatar) this.avatars = { [this.selfId]: profile.avatar };
-          this.linked = true;
-        } else this.connectToHost(message.host);
+        this.code = message.code;
+        if (this.signal?.key) { this.currentSeat = { code: message.code, id: message.id, key: this.signal.key }; saveSeat(this.currentSeat); }
+        if (this.shared) this.rejoined(this.shared, message.host, message.members);
+        else if (message.host === this.selfId) this.openLobby();
+        else this.connectToHost(message.host);
         break;
       case 'signal': this.onSignal(message.from, message.data); break;
       case 'peer-join': break;
       case 'peer-leave': this.onPeerLeave(message.id, message.host); break;
+      case 'peer-away': this.onPeerAway(message.id, message.host); break;
+      case 'peer-back':
+        if (this.isHost) { this.setAway(message.id, false); this.publish(); }
+        else if (message.id === message.host && (message.fresh || !this.peers.get(message.host)?.open)) this.connectToHost(message.host);
+        break;
     }
+  }
+
+  /** Host a lobby from scratch: a new one, or one whose state went away with its last host's page. */
+  private openLobby() {
+    this.shared = { code: this.code, hostId: this.selfId, players: [{ id: this.selfId, name: displayName(profile.name) }], settings: savedSettings(),
+      phase: { name: 'lobby' }, order: [], submitted: {}, votes: {}, tallies: {} };
+    if (profile.avatar) this.avatars = { [this.selfId]: profile.avatar };
+    this.linked = true;
+    clearTimeout(this.connectTimer);
+    this.syncLobby(true);
+  }
+
+  /** Back after a drop, with the game still on this page. */
+  private rejoined(shared: Shared, host: string, members: string[]) {
+    const hosting = shared.hostId === this.selfId;
+    if (host === this.selfId) {
+      // Whoever left for good meanwhile is gone from the lobby.
+      shared.players = shared.players.filter((player) => members.includes(player.id));
+      if (hosting) { this.publish(); this.checkProgress(); } else { shared.hostId = host; this.becomeHost(); }
+      return;
+    }
+    if (hosting) { clearTimeout(this.timer); clearTimeout(this.hintTimer); }
+    const changed = shared.hostId !== host;
+    shared.hostId = host;
+    if (changed || !this.peers.get(host)?.open) this.connectToHost(host);
+  }
+
+  private setAway(id: string, away: boolean) { const player = this.player(id); if (player) player.away = away || undefined; }
+
+  private onPeerAway(id: string, host: string) {
+    const shared = this.shared;
+    if (!shared) { if (host !== id && (host === this.selfId || !this.peers.has(host))) this.followHost(host); return; }
+    this.setAway(id, true);
+    if (shared.hostId !== host) this.followHost(host);
+    else if (this.isHost) this.publish();
+  }
+
+  /** Matchmaking named another host: take over, or connect to them. */
+  private followHost(host: string) {
+    const shared = this.shared;
+    if (shared) shared.hostId = host;
+    if (host !== this.selfId) this.connectToHost(host);
+    else if (shared) this.becomeHost();
+    else this.openLobby();
   }
 
   private onSignal(from: string, data: SignalData) {
     let peer = this.peers.get(from);
+    // The player starts a new connection: the one we have belongs to a page or network that is gone.
+    if ('reset' in data) { if (this.isHost && peer) { peer.onclose = () => {}; peer.close(); this.peers.delete(from); } return; }
     if (!peer && this.isHost) {
       // A player joining (or reconnecting after a host change) opens the channel; the host answers.
       void Peer.create(from, true, (out) => this.signal?.send({ t: 'signal', to: from, data: out }), false).then((created) => {
@@ -155,12 +268,14 @@ export class Session {
 
   private connectToHost(hostId: string) {
     this.linked = false;
+    const attempt = ++this.attempt;
     for (const peer of this.peers.values()) { peer.onclose = () => {}; peer.close(); }
     this.peers.clear();
     clearTimeout(this.connectTimer);
+    this.signal?.send({ t: 'signal', to: hostId, data: { reset: true } });
     this.connectTimer = setTimeout(() => { if (!this.linked) this.fail('could not connect to the host. a strict network (school, work, mobile) may block direct connections.'); }, CONNECT_TIMEOUT);
     void Peer.create(hostId, false, (out) => this.signal?.send({ t: 'signal', to: hostId, data: out }), true).then((peer) => {
-      if (!this.signal) { peer.close(); return; }
+      if (!this.signal || attempt !== this.attempt) { peer.close(); return; }
       this.peers.set(hostId, peer);
       peer.onopen = () => {
         clearTimeout(this.connectTimer); this.linked = true;
@@ -175,15 +290,10 @@ export class Session {
     const peer = this.peers.get(id);
     if (peer) { peer.onclose = () => {}; peer.close(); this.peers.delete(id); }
     const shared = this.shared;
-    if (!shared) { if (host !== this.selfId) this.connectToHost(host); return; }
-    const hostChanged = shared.hostId !== host;
+    // Still connecting: only a change of host matters.
+    if (!shared) { if (host === this.selfId || !this.peers.has(host)) this.followHost(host); return; }
     shared.players = shared.players.filter((player) => player.id !== id);
-    if (hostChanged) {
-      shared.hostId = host;
-      if (host === this.selfId) this.becomeHost();
-      else this.connectToHost(host);
-      return;
-    }
+    if (shared.hostId !== host) { this.followHost(host); return; }
     if (this.isHost) { this.publish(); this.checkProgress(); }
   }
 
@@ -236,6 +346,14 @@ export class Session {
     else this.peers.get(id)?.send(message);
   }
 
+  /** Host: what a player who came back mid-turn needs and the shared state leaves out. */
+  private sendTurn(id: string) {
+    const phase = this.shared!.phase, secret = this.secret;
+    if ((phase.name !== 'choose' && phase.name !== 'draw') || secret?.turn !== phase.turn) return;
+    if (phase.artist === id) this.sendTo(id, phase.name === 'choose' ? { t: 'choices', turn: phase.turn, words: secret.words } : { t: 'word', turn: phase.turn, word: secret.word });
+    else if (this.frame?.turn === phase.turn) this.sendTo(id, { t: 'frame', turn: phase.turn, image: this.frame.image });
+  }
+
   private storeEntry(stream: number, round: number, entry: Entry) {
     const streams = this.streams.map((list) => [...list]);
     while (streams.length <= stream) streams.push([]);
@@ -265,7 +383,7 @@ export class Session {
       case 'profile': {
         const name = displayName(String(message.name ?? ''));
         const existing = shared.players.find((player) => player.id === from);
-        if (existing) existing.name = name; else shared.players.push({ id: from, name });
+        if (existing) { existing.name = name; existing.away = undefined; } else shared.players.push({ id: from, name });
         if (typeof message.avatar === 'string' && message.avatar.length < 200_000) {
           this.avatars = { ...this.avatars, [from]: message.avatar };
           this.broadcast({ t: 'avatars', avatars: { [from]: message.avatar } }, message.t === 'hello' ? from : undefined);
@@ -275,6 +393,7 @@ export class Session {
           peer?.send({ t: 'avatars', avatars: $state.snapshot(this.avatars) });
           if (this.streams.length) peer?.send({ t: 'streams', streams: this.streams });
           if (this.gallery.length) peer?.send({ t: 'gallery', drawings: this.gallery, reset: true });
+          this.sendTurn(from);
         }
         this.publish();
         break;

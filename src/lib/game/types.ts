@@ -117,7 +117,11 @@ export function applyPreset(settings: Settings, preset: Preset): Partial<Setting
 }
 
 /** Avatars are kept apart (see the `avatars` message). */
-export interface Player { id: string; name: string }
+export interface Player {
+  id: string; name: string;
+  /** Their connection dropped; they may still come back to their seat. */
+  away?: boolean;
+}
 
 export type EntryKind = 'text' | 'sketch';
 export interface Entry {

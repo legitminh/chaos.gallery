@@ -42,7 +42,9 @@
   const peekLeft = $derived(settings.peekSeconds > 0 ? Math.max(0, Math.ceil((session.local(start) + settings.peekSeconds * 1000 - now) / 1000)) : Infinity);
   const hidden = $derived(peekLeft === 0);
 
-  let text = $state(''), editing = $state(true), leaving = $state(false);
+  /** Already sent this round: the page was reloaded since. It stays sent, and "edit" starts from it. */
+  const sent = untrack(() => submitted ? list[round] ?? undefined : undefined);
+  let text = $state(sent?.text ?? ''), editing = $state(!sent), leaving = $state(false);
   let editor = $state.raw<VisualEditor>(), loadError = $state('');
   let canvas = $state<SketchCanvas>();
 
@@ -59,7 +61,8 @@
     const width = clampSide(settings.canvasWidth, 4096), height = clampSide(settings.canvasHeight, 3072);
     const options: SketchOptions = { blind: settings.blind, peers: teammates };
     try {
-      if (lastSketch?.image && settings.addOn !== 'off') {
+      if (sent?.image) options.base = await decodeTo(sent.image, width, height);
+      else if (lastSketch?.image && settings.addOn !== 'off') {
         options.base = await decodeTo(lastSketch.image, width, height);
         if (settings.addOn === 'gap') cutGap(options.base, seeded(`${shared.code}:${stream}:${round}`));
       }
@@ -96,7 +99,7 @@
   function submit() {
     if (!seated) return;
     if (kind === 'text') session.submit(round, { text: text.trim().slice(0, 200) });
-    else if (editor) { canvas?.finishTransform(); session.submit(round, { image: hasInk(editor) ? sketchDataUrl(editor) : undefined }); }
+    else if (editor) { canvas?.finishTransform(); session.submit(round, { image: sent?.image || hasInk(editor) ? sketchDataUrl(editor) : undefined }); }
     editing = false;
   }
   /** Time's up: send whatever is there, unless it was already sent unchanged. */

@@ -35,11 +35,13 @@
     void initAccount(() => session.updateProfile());
     // Shared links: ?join=CODE, or the lobby the player was in before signing in with Google.
     const params = new URLSearchParams(location.search), rejoin = takeRejoin(), code = params.get('join') ?? rejoin;
-    if (code) {
-      history.replaceState(null, '', location.pathname + '#lobby');
-      hash = '#lobby';
-      void session.joinCode(code);
-    }
+    const toLobby = () => { history.replaceState(null, '', location.pathname + '#lobby'); hash = '#lobby'; };
+    if (code) toLobby();
+    // A page that was closed or reloaded by accident takes its seat back, if it returns soon enough.
+    void session.resume(code ?? undefined).then((back) => {
+      if (!back && code) void session.joinCode(code);
+      else if (back && session.status === 'joined' || session.status === 'connecting') toLobby();
+    });
     const unload = (event: BeforeUnloadEvent) => { if (inGame) { event.preventDefault(); event.returnValue = ''; } };
     addEventListener('beforeunload', unload);
     return () => { removeEventListener('hashchange', changed); removeEventListener('beforeunload', unload); };

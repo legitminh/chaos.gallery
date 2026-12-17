@@ -111,7 +111,7 @@
           {#each session.suggestions as item (item.id)}<span class="suggestion"><strong>{item.name}</strong> suggests {item.label}</span>{/each}
         </span>
       {/if}
-      {#if !session.linked}<span class="notice" role="status">reconnecting…</span>{/if}
+      {#if !session.linked || session.reconnecting}<span class="notice" role="status">reconnecting…</span>{/if}
       <Control onclick={() => editing = true}>{profileLabel}</Control>
     </div>
 
@@ -135,6 +135,7 @@
           <span class="name">{player.name}</span>
           {#if player.id === shared.hostId}<span class="tag">host</span>{/if}
           {#if player.id === session.selfId}<span class="tag muted">you</span>{/if}
+          {#if player.away}<span class="tag muted">reconnecting…</span>{/if}
         </li>
       {/each}
     </ul>
