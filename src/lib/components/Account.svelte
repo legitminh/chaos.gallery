@@ -38,7 +38,7 @@
   {:else if step === 'email'}
     <div class="row">
       <span class="pair"><span class="stream-label">email</span>
-        <LineTextBox bind:value={email} label="email" placeholder="you@example.com" maxlength={254} inputmode="email" autocomplete="email" onexit={() => { if (validEmail) void send(); }} />
+        <LineTextBox bind:value={email} label="email" placeholder="you@example.com" maxlength={254} inputmode="email" autocomplete="email" onexit={(_, reason) => { if (reason !== 'outside' && validEmail) void send(); }} />
       </span>
       <Control onclick={send} disabled={busy || !validEmail}>{busy ? 'sending…' : 'send code'}</Control>
       <Control onclick={reset} disabled={busy}>cancel</Control>
@@ -47,7 +47,7 @@
     <p class="muted">we emailed a code to {email.trim()}. enter it here.</p>
     <div class="row">
       <span class="pair"><span class="stream-label">code</span>
-        <LineTextBox bind:value={code} label="sign-in code" placeholder="123456" maxlength={12} inputmode="numeric" autocomplete="one-time-code" onexit={() => { if (code.trim()) void verify(); }} />
+        <LineTextBox bind:value={code} label="sign-in code" placeholder="123456" maxlength={12} inputmode="numeric" autocomplete="one-time-code" onexit={(_, reason) => { if (reason !== 'outside' && code.trim()) void verify(); }} />
       </span>
       <Control onclick={verify} disabled={busy || !code.trim()}>{busy ? 'checking…' : 'sign in'}</Control>
       <Control onclick={send} disabled={busy}>resend</Control>

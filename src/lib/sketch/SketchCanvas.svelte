@@ -4,7 +4,7 @@
    * layer, with the round timer and a leave (Esc) control on the tool stream.
    */
   import { onMount, untrack, type Snippet } from 'svelte';
-  import { get_input_frame, active_input_frame, min_box, SubKeyframe, HorizontalSlider, NumberBox, type SubKeyframeController } from '@legitminh/keyflow';
+  import { get_input_frame, active_input_frame, min_box, SubKeyframe, HorizontalSlider, NumberBox, resize_pause, type SubKeyframeController } from '@legitminh/keyflow';
   import { CanvasRenderer, InputController, ViewTransform, fromPointerEvents, rotateQuad, scaleQuad, translateQuad, moveCorner, moveEdge, edgeMidpoint, quadCenter,
     sanitizeBrush, KRITA_BASIC_PACK, type Brush, type VisualEditor, type Rect, type Quad } from 'visual.editor';
   import Control from './Control.svelte';
@@ -412,14 +412,14 @@
   <!-- size and opacity · palette and recent · color setter · brush types · (indented) configure -->
   <div class="tool-stream">
     {#if kind === 'brush'}
-      <span class="pair"><span class="stream-label">pen size</span><NumberBox autoSelectAllContent bind:value={penSize} min={1} max={300} step={1} width="4ch" label="pen size value" /></span>
+      <span class="pair"><span class="stream-label">pen size</span><NumberBox resizePause autoSelectAllContent bind:value={penSize} min={1} max={300} step={1} width="4ch" label="pen size value" /></span>
       <HorizontalSlider glide terminal bind:value={penSize} min={1} max={300} step={1} speed={40} label="pen size" />
-      <span class="pair"><span class="stream-label">opacity</span><NumberBox autoSelectAllContent bind:value={penOpacity} min={1} max={100} step={1} width="4ch" label="brush opacity value" format={(value) => `${value}%`} /></span>
+      <span class="pair"><span class="stream-label">opacity</span><NumberBox resizePause autoSelectAllContent bind:value={penOpacity} min={1} max={100} step={1} width="4ch" label="brush opacity value" format={(value) => `${value}%`} /></span>
       <HorizontalSlider glide terminal bind:value={penOpacity} min={1} max={100} step={1} speed={50} label="brush opacity" />
       <span class="stream-break" aria-hidden="true"></span>
       <ColorPalette glide palette={paletteColors} selected={selectedPalette} recent={recentColors} onselect={selectPalette} onset={setPaletteColor} />
     {:else}
-      <span class="pair"><span class="stream-label">eraser size</span><NumberBox autoSelectAllContent bind:value={eraserSize} min={1} max={500} step={1} width="4ch" label="eraser size value" /></span>
+      <span class="pair"><span class="stream-label">eraser size</span><NumberBox resizePause autoSelectAllContent bind:value={eraserSize} min={1} max={500} step={1} width="4ch" label="eraser size value" /></span>
       <HorizontalSlider glide terminal bind:value={eraserSize} min={1} max={500} step={1} speed={60} label="eraser size" />
     {/if}
     <span class="stream-break" aria-hidden="true"></span>
@@ -450,9 +450,9 @@
       {@render trailing?.()}
       <!-- Contextual controls come last so they never move the shortcuts of the permanent tools. -->
       {#if transformTool}
-        <span class="transform-slider"><span class="stream-label">rotate {rotation}°</span><HorizontalSlider glide terminal bind:value={rotation} min={-180} max={180} step={1} speed={90} label="rotate" /></span>
+        <span class="transform-slider"><span class="stream-label" use:resize_pause>rotate {rotation}°</span><HorizontalSlider glide terminal bind:value={rotation} min={-180} max={180} step={1} speed={90} label="rotate" /></span>
         <span class="transform-slider" role="presentation" onpointerup={settleScale} onkeyup={settleScale} onpointercancel={settleScale}>
-          <span class="stream-label">scale ×{(2 ** scaleStep).toFixed(2)}</span><HorizontalSlider glide terminal bind:value={scaleStep} min={-1} max={1} step={0.01} speed={1} label="scale" />
+          <span class="stream-label" use:resize_pause>scale ×{(2 ** scaleStep).toFixed(2)}</span><HorizontalSlider glide terminal bind:value={scaleStep} min={-1} max={1} step={0.01} speed={1} label="scale" />
         </span>
       {:else if selection && !locked}
         <Control onclick={clearSelection}>clear</Control><Control onclick={() => editor.deselect()}>deselect</Control>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { HorizontalSlider, LineTextBox, NumberBox, SubKeyframe } from '@legitminh/keyflow';
+  import { HorizontalSlider, LineTextBox, NumberBox, SubKeyframe, resize_pause } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
   import Avatar from './Avatar.svelte';
   import Overlay from './Overlay.svelte';
@@ -220,7 +220,7 @@
           {:else}<span>show letter count: <strong>{settings.showLength ? 'on' : 'off'}</strong></span>{/if}
         </div>
         <div class="row">
-          <span class="stream-label">reveal slope {settings.revealSlope.toFixed(2)}</span>
+          <span class="stream-label" use:resize_pause>reveal slope {settings.revealSlope.toFixed(2)}</span>
           {#if host}<HorizontalSlider bind:value={slope} min={0} max={1} step={0.05} label="reveal slope" onchange={(value) => session.updateSettings({ revealSlope: value })} />{/if}
           <span class="muted">{settings.revealSlope ? `up to ${Math.round(settings.revealSlope * 100)}% of the word shows by the end` : 'no letters revealed'}</span>
         </div>
@@ -344,7 +344,7 @@
 <Overlay bind:open={asking} label="join with code">
   <h2>join with code</h2>
   <div class="row">
-    <LineTextBox bind:value={code} label="lobby code" placeholder="AbC-9" maxlength={5} onexit={() => { if (code.trim()) joinWithCode(); }} />
+    <LineTextBox bind:value={code} label="lobby code" placeholder="AbC-9" maxlength={5} onexit={(_, reason) => { if (reason !== 'outside' && code.trim()) joinWithCode(); }} />
   </div>
   {#if codeError}<p class="notice" role="alert">{codeError}</p>{/if}
   <div class="row">

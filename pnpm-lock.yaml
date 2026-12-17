@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@legitminh/keyflow':
-        specifier: github:legitminh/keyflow#7a09693771d765fbac0a57c067c6f4776c27a512
-        version: https://codeload.github.com/legitminh/keyflow/tar.gz/7a09693771d765fbac0a57c067c6f4776c27a512(svelte@5.60.2)
+        specifier: github:legitminh/keyflow#17605acd655a87d9f5ee7ba717d2be2bc1dd2ae0
+        version: https://codeload.github.com/legitminh/keyflow/tar.gz/17605acd655a87d9f5ee7ba717d2be2bc1dd2ae0(svelte@5.60.2)
       '@supabase/supabase-js':
         specifier: ^2.120.0
         version: 2.120.0
@@ -70,9 +70,9 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@legitminh/keyflow@https://codeload.github.com/legitminh/keyflow/tar.gz/7a09693771d765fbac0a57c067c6f4776c27a512':
-    resolution: {gitHosted: true, integrity: sha512-9mkYhfvf03ZSZIApcl9ncP/dtxhXkWecVMLpMsVVmXQdaF9kjyI5St0Ej206TuT+IJkGVPcplbR75uzLzeTKjg==, tarball: https://codeload.github.com/legitminh/keyflow/tar.gz/7a09693771d765fbac0a57c067c6f4776c27a512}
-    version: 0.27.0
+  '@legitminh/keyflow@https://codeload.github.com/legitminh/keyflow/tar.gz/17605acd655a87d9f5ee7ba717d2be2bc1dd2ae0':
+    resolution: {gitHosted: true, integrity: sha512-o75uZMGRlw54euOOc0StV3uvkyWi7o5gQP9eKtWMwQX4MPz+d3Z6lDwCb2glwYXy7ZZ9zKESF5c6rgD+RnRuGw==, tarball: https://codeload.github.com/legitminh/keyflow/tar.gz/17605acd655a87d9f5ee7ba717d2be2bc1dd2ae0}
+    version: 0.29.0
     engines: {node: '>=22'}
     peerDependencies:
       svelte: ^5.56.10
@@ -599,7 +599,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@legitminh/keyflow@https://codeload.github.com/legitminh/keyflow/tar.gz/7a09693771d765fbac0a57c067c6f4776c27a512(svelte@5.60.2)':
+  '@legitminh/keyflow@https://codeload.github.com/legitminh/keyflow/tar.gz/17605acd655a87d9f5ee7ba717d2be2bc1dd2ae0(svelte@5.60.2)':
     dependencies:
       svelte: 5.60.2
 
