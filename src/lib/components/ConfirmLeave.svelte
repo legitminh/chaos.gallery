@@ -11,9 +11,9 @@
 <Overlay bind:open label="leave game">
   {#if host}
     <h2>exit game?</h2>
-    <p>go back to the game configuration{others ? ' with everyone' : ''}, or exit the lobby{others ? ' and let the next player host' : ''}.</p>
+    <p>return to the lobby{others ? ' with everyone' : ''}, or exit the lobby{others ? ' and let the next player host' : ''}.</p>
     <div class="row">
-      <Control onclick={() => { open = false; session.backToLobby(); }}>game configuration</Control>
+      <Control onclick={() => { open = false; session.backToLobby(); }}>return to lobby</Control>
       <Control onclick={() => { open = false; onconfirm(); }}>exit lobby</Control>
       <Control keys="esc" onclick={() => open = false}>cancel</Control>
     </div>
