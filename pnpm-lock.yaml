@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@legitminh/keyflow':
-        specifier: github:legitminh/keyflow#8808632265f7e1f5528f11df4264ef0a65157753
-        version: https://codeload.github.com/legitminh/keyflow/tar.gz/8808632265f7e1f5528f11df4264ef0a65157753(svelte@5.60.2)
+        specifier: github:legitminh/keyflow#70f253d2e3ef674b1ba08881484af48a0fc0a483
+        version: https://codeload.github.com/legitminh/keyflow/tar.gz/70f253d2e3ef674b1ba08881484af48a0fc0a483(svelte@5.60.2)
       '@supabase/supabase-js':
         specifier: ^2.120.0
         version: 2.120.0
@@ -70,9 +70,9 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@legitminh/keyflow@https://codeload.github.com/legitminh/keyflow/tar.gz/8808632265f7e1f5528f11df4264ef0a65157753':
-    resolution: {tarball: https://codeload.github.com/legitminh/keyflow/tar.gz/8808632265f7e1f5528f11df4264ef0a65157753}
-    version: 0.29.1
+  '@legitminh/keyflow@https://codeload.github.com/legitminh/keyflow/tar.gz/70f253d2e3ef674b1ba08881484af48a0fc0a483':
+    resolution: {tarball: https://codeload.github.com/legitminh/keyflow/tar.gz/70f253d2e3ef674b1ba08881484af48a0fc0a483}
+    version: 0.29.3
     engines: {node: '>=22'}
     peerDependencies:
       svelte: ^5.56.10
@@ -589,7 +589,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@legitminh/keyflow@https://codeload.github.com/legitminh/keyflow/tar.gz/8808632265f7e1f5528f11df4264ef0a65157753(svelte@5.60.2)':
+  '@legitminh/keyflow@https://codeload.github.com/legitminh/keyflow/tar.gz/70f253d2e3ef674b1ba08881484af48a0fc0a483(svelte@5.60.2)':
     dependencies:
       svelte: 5.60.2
 
