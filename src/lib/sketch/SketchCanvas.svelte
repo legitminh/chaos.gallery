@@ -16,7 +16,7 @@
   import { fillAt } from './fill';
   import { brushSlotCount, loadBrushSlots, saveBrushSlots, loadPalette, savePalette, loadRecentColors, saveRecentColors, type BrushSlot } from './brushSlots';
 
-  type CanvasTool = 'brush' | 'eraser' | 'fill' | 'lasso' | 'pan' | 'transform';
+  type CanvasTool = 'brush' | 'eraser' | 'fill' | 'eyedropper' | 'lasso' | 'pan' | 'transform';
   let { editor: initialEditor, locked = false, slots: slotSetting, leading, trailing }: {
     editor: VisualEditor;
     /** Brush slots on the toolbar (the host's setting; 1…8). */
@@ -35,7 +35,7 @@
   const view = new ViewTransform(editor.width, editor.height);
   let renderer: CanvasRenderer | undefined;
   let canvas = $state<HTMLCanvasElement>(), viewport = $state<HTMLDivElement>();
-  let brushMenu = $state<SubKeyframeController>(), eraserMenu = $state<SubKeyframeController>(), viewMenu = $state<SubKeyframeController>();
+  let brushMenu = $state<SubKeyframeController>(), eraserMenu = $state<SubKeyframeController>(), eyedropperMenu = $state<SubKeyframeController>(), viewMenu = $state<SubKeyframeController>();
 
   const read = <T,>(...args: [...unknown[], T]): T => args[args.length - 1] as T;
   let revision = $state(0), stateVersion = $state(0), selectionVersion = $state(0), viewVersion = $state(0);
@@ -54,6 +54,8 @@
   editor.setState({ recentColors: loadRecentColors() });
   const paletteColors = $derived(read(stateVersion, [...editor.doc.config.palette]));
   const recentColors = $derived(read(stateVersion, [...editor.state.recentColors]));
+  const currentColor = $derived(read(stateVersion, editor.state.color));
+  const eyedropperSource = $derived(read(stateVersion, editor.state.eyedropper ?? 'all'));
   $effect(() => { const recent = recentColors; untrack(() => saveRecentColors(recent)); });
   const canUndo = $derived(read(revision, selectionVersion, editor.canUndo)), canRedo = $derived(read(revision, selectionVersion, editor.canRedo));
   const zoomText = $derived(read(viewVersion, `${Math.round(view.zoom * 100)}%`));
@@ -101,6 +103,13 @@
           const corner = pendingHandle?.startsWith('corner:') ? pendingHandle.slice(7) : undefined;
           gesture = { kind: corner ? 'resize' : 'move', origin: p, box: { ...editor.floating!.box }, corner };
         } else { editor.deselect(); gesture = { kind: 'lasso', origin: p }; trace = [p]; }
+        return;
+      }
+      if (current === 'eyedropper') {
+        if (!inside(p)) return;
+        const color = editor.pickColor(p[0], p[1]);
+        if (color) { setPaletteColor(color); notice = `picked ${color}.`; }
+        else notice = 'nothing to pick there.';
         return;
       }
       if (current !== 'brush' && current !== 'eraser' && current !== 'fill') return;
@@ -207,6 +216,7 @@
     fillTool = false;
     if (reselect && next === 'lasso') editor.setState({ tool: 'brush' });
     else if (reselect && (next === 'brush' || next === 'eraser')) void (next === 'brush' ? brushMenu : eraserMenu)?.enter();
+    else if (reselect && next === 'eyedropper') void eyedropperMenu?.enter();
     else editor.setState({ tool: next });
     syncInputOptions();
   }
@@ -441,6 +451,8 @@
       {/each}
       <Control glide onclick={() => { void chooseTool('eraser'); }} aria-pressed={tool === 'eraser'} aria-label="eraser" title="eraser · choose again for settings"><ToolIcon name="eraser" /></Control>
       <Control onclick={() => { void chooseTool('fill'); }} aria-pressed={tool === 'fill'} aria-label="fill" title="fill an area with the brush color"><ToolIcon name="fill" /></Control>
+      <Control onclick={() => { void chooseTool('eyedropper'); }} aria-pressed={tool === 'eyedropper'} aria-label="eyedropper"
+        title="eyedropper · choose again for settings"><ToolIcon name="eyedropper" color={currentColor} /></Control>
       <Control onclick={() => { void chooseTool('lasso'); }} aria-pressed={tool === 'lasso'} aria-label="lasso"><ToolIcon name="lasso" /></Control>
       <Control onclick={() => { void chooseTool('transform'); }} aria-pressed={tool === 'transform'} aria-label="transform"><ToolIcon name="transform" /></Control>
       <!-- Never disabled: a control that gains or loses its shortcut would shift every shortcut after it. -->
@@ -476,6 +488,15 @@
     </SubKeyframe>
     <SubKeyframe presentation="inline" label="eraser settings" showTrigger={false} enterTrigger={null} bind:this={eraserMenu} class="drawing-menu" closeOnOutside={false}>
       {#snippet children()}{@render brushPanel('eraser')}{/snippet}
+    </SubKeyframe>
+    <SubKeyframe presentation="inline" label="eyedropper settings" showTrigger={false} enterTrigger={null} bind:this={eyedropperMenu} class="drawing-menu" closeOnOutside={false}>
+      {#snippet children()}
+        <div class="tool-stream">
+          <span class="stream-label">sample from</span>
+          <Control onclick={() => editor.setState({ eyedropper: undefined })} aria-pressed={eyedropperSource === 'all'}>all layers</Control>
+          <Control onclick={() => editor.setState({ eyedropper: 'layer' })} aria-pressed={eyedropperSource === 'layer'}>active layer</Control>
+        </div>
+      {/snippet}
     </SubKeyframe>
   </div>
 
