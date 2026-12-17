@@ -14,7 +14,7 @@
   <h2>theme</h2>
   <div class="row">
     {#each themeIds as id (id)}
-      <Control onclick={() => set_theme_id(id)} aria-pressed={state_theme.theme_id === id}>{id === 'system' ? 'system' : themes[id].name.toLowerCase()}{state_theme.theme_id === id ? ' ✓' : ''}</Control>
+      <Control onclick={() => set_theme_id(id)} aria-pressed={state_theme.theme_id === id}>{id === 'system' ? 'system' : (themes[id].colorScheme ?? themes[id].name).toLowerCase()}{state_theme.theme_id === id ? ' ✓' : ''}</Control>
     {/each}
   </div>
 
