@@ -7,6 +7,8 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
+/* Touch scrolls the page but never zooms it (pinch or double tap), which would push the toolbars off screen. */
+html, body { touch-action: pan-x pan-y; }
 body { min-width: 280px; background: var(--background); color: var(--primary); overflow-x: hidden; }
 button, input, select, a { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
