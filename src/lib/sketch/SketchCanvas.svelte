@@ -13,9 +13,10 @@
   import BrushTypes from './BrushTypes.svelte';
   import BrushConfigure from './BrushConfigure.svelte';
   import SlotIcon from './SlotIcon.svelte';
+  import { fillAt } from './fill';
   import { brushSlotCount, loadBrushSlots, saveBrushSlots, loadPalette, savePalette, loadRecentColors, saveRecentColors, type BrushSlot } from './brushSlots';
 
-  type CanvasTool = 'brush' | 'eraser' | 'lasso' | 'pan' | 'transform';
+  type CanvasTool = 'brush' | 'eraser' | 'fill' | 'lasso' | 'pan' | 'transform';
   let { editor: initialEditor, locked = false, slots: slotSetting, leading, trailing }: {
     editor: VisualEditor;
     /** Brush slots on the toolbar (the host's setting; 1…8). */
@@ -41,11 +42,11 @@
   let notice = $state('');
   let trace = $state.raw<[number, number][]>([]);
   let space = false, shift = false;
-  let panTool = $state(false), transformTool = $state(false);
+  let panTool = $state(false), transformTool = $state(false), fillTool = $state(false);
   /** Until the player zooms or pans, the canvas keeps fitting the viewport (rotation, keyboards, resizes). */
   let userView = false;
 
-  const tool = $derived(read(stateVersion, panTool ? 'pan' : transformTool ? 'transform' : editor.state.tool) as CanvasTool);
+  const tool = $derived(read(stateVersion, panTool ? 'pan' : transformTool ? 'transform' : fillTool ? 'fill' : editor.state.tool) as CanvasTool);
   const selection = $derived(read(selectionVersion, editor.selection));
   const session = $derived(read(selectionVersion, revision, editor.transform));
   // The palette and recent colors are kept on this device (the same in every drawing), not in the drawing.
@@ -65,7 +66,7 @@
   function redraw() { viewVersion++; renderer?.request(); }
 
   // ------------------------------------------------------------------ input
-  type Gesture = { kind: 'paint' | 'lasso' | 'move' | 'resize' | 'quad'; origin: [number, number]; box?: Rect; corner?: string; quad?: Quad; handle?: string };
+  type Gesture = { kind: 'paint' | 'fill' | 'lasso' | 'move' | 'resize' | 'quad'; origin: [number, number]; box?: Rect; corner?: string; quad?: Quad; handle?: string };
   let gesture: Gesture | undefined, pendingHandle: string | undefined;
   let pinchStart: { zoom: number; anchor: [number, number] } | undefined;
   const inside = ([x, y]: [number, number]) => x >= 0 && y >= 0 && x <= editor.width && y <= editor.height;
@@ -102,13 +103,15 @@
         } else { editor.deselect(); gesture = { kind: 'lasso', origin: p }; trace = [p]; }
         return;
       }
-      if (current !== 'brush' && current !== 'eraser') return;
+      if (current !== 'brush' && current !== 'eraser' && current !== 'fill') return;
       if (!inside(p)) return;
+      // Fills on release, so a second finger can still turn the touch into a pinch.
+      if (current === 'fill') { gesture = { kind: 'fill', origin: p }; return; }
       if (editor.beginStroke(p[0], p[1], point.pressure, current)) gesture = { kind: 'paint', origin: p };
     },
     strokeMove(point) {
       const p = view.toDocument(point.x, point.y);
-      if (!gesture) return;
+      if (!gesture || gesture.kind === 'fill') return;
       if (gesture.kind === 'paint') editor.strokeTo(p[0], p[1], point.pressure, shift);
       else if (gesture.kind === 'lasso') { const last = trace.at(-1)!; if (Math.hypot(p[0] - last[0], p[1] - last[1]) * view.zoom >= 1) trace = [...trace, p]; }
       else if (gesture.kind === 'quad') dragQuad(gesture, p);
@@ -119,6 +122,7 @@
       if (!current) return;
       const p = view.toDocument(point.x, point.y);
       if (current.kind === 'paint') { editor.strokeTo(p[0], p[1], point.pressure, shift); editor.endStroke(); }
+      else if (current.kind === 'fill') { notice = fillAt(editor, ...current.origin) ? 'filled.' : 'nothing to fill there.'; redraw(); }
       else if (current.kind === 'lasso') { editor.lasso(trace); trace = []; if (!editor.selection) notice = 'nothing selected.'; }
       else if (current.kind === 'quad') dragQuad(current, p);
       else { resizeBox(current, p); editor.commitTransform(); }
@@ -188,16 +192,19 @@
   async function chooseTool(next: CanvasTool) {
     input.interrupt();
     if (locked && next !== 'pan') return;
-    const reselect = !panTool && !transformTool && next === editor.state.tool;
+    const reselect = !panTool && !transformTool && !fillTool && next === editor.state.tool;
     if (next === 'transform') {
       if (transformTool) { finishTransform(); syncInputOptions(); return; }
       panTool = false;
       if (!editor.beginTransformSession(false)) { notice = 'the canvas is empty.'; return; }
-      transformTool = true; resetTransformSliders(); notice = ''; redraw(); return;
+      fillTool = false; transformTool = true; resetTransformSliders(); notice = ''; redraw(); return;
     }
     finishTransform();
     if (next === 'pan') { panTool = !panTool; syncInputOptions(); return; }
     panTool = false;
+    // The fill tool again goes back to the brush.
+    if (next === 'fill') { fillTool = !fillTool; if (!fillTool) editor.setState({ tool: 'brush' }); syncInputOptions(); return; }
+    fillTool = false;
     if (reselect && next === 'lasso') editor.setState({ tool: 'brush' });
     else if (reselect && (next === 'brush' || next === 'eraser')) void (next === 'brush' ? brushMenu : eraserMenu)?.enter();
     else editor.setState({ tool: next });
@@ -433,6 +440,7 @@
           title={`${slotCount > 1 ? `brush ${index + 1}` : 'brush'} · choose again for settings`}><SlotIcon color={slotColor} /></Control>
       {/each}
       <Control glide onclick={() => { void chooseTool('eraser'); }} aria-pressed={tool === 'eraser'} aria-label="eraser" title="eraser · choose again for settings"><ToolIcon name="eraser" /></Control>
+      <Control onclick={() => { void chooseTool('fill'); }} aria-pressed={tool === 'fill'} aria-label="fill" title="fill an area with the brush color"><ToolIcon name="fill" /></Control>
       <Control onclick={() => { void chooseTool('lasso'); }} aria-pressed={tool === 'lasso'} aria-label="lasso"><ToolIcon name="lasso" /></Control>
       <Control onclick={() => { void chooseTool('transform'); }} aria-pressed={tool === 'transform'} aria-label="transform"><ToolIcon name="transform" /></Control>
       <!-- Never disabled: a control that gains or loses its shortcut would shift every shortcut after it. -->
