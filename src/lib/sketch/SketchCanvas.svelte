@@ -7,6 +7,7 @@
   import { get_input_frame, active_input_frame, min_box, SubKeyframe, HorizontalSlider, NumberBox, resize_pause, type SubKeyframeController } from '@legitminh/keyflow';
   import { CanvasRenderer, InputController, ViewTransform, fromPointerEvents, rotateQuad, scaleQuad, translateQuad, moveCorner, moveEdge, edgeMidpoint, quadCenter,
     sanitizeBrush, KRITA_BASIC_PACK, type Brush, type VisualEditor, type Rect, type Quad } from 'visual.editor';
+  import { ReferenceIcon, ReferenceTool as SharedReferenceTool } from 'visual.editor/keyflow';
   import Control from './Control.svelte';
   import ToolIcon from './ToolIcon.svelte';
   import ColorPalette from './ColorPalette.svelte';
@@ -16,7 +17,7 @@
   import { fillAt } from './fill';
   import { brushSlotCount, loadBrushSlots, saveBrushSlots, loadPalette, savePalette, loadRecentColors, saveRecentColors, type BrushSlot } from './brushSlots';
 
-  type CanvasTool = 'brush' | 'eraser' | 'fill' | 'eyedropper' | 'lasso' | 'pan' | 'transform';
+  type CanvasTool = 'brush' | 'eraser' | 'fill' | 'eyedropper' | 'reference' | 'lasso' | 'pan' | 'transform';
   let { editor: initialEditor, locked = false, slots: slotSetting, leading, trailing }: {
     editor: VisualEditor;
     /** Brush slots on the toolbar (the host's setting; 1…8). */
@@ -35,6 +36,7 @@
   const view = new ViewTransform(editor.width, editor.height);
   let renderer: CanvasRenderer | undefined;
   let canvas = $state<HTMLCanvasElement>(), viewport = $state<HTMLDivElement>();
+  let referenceTool = $state<{ open(): void }>();
   let brushMenu = $state<SubKeyframeController>(), eraserMenu = $state<SubKeyframeController>(), eyedropperMenu = $state<SubKeyframeController>(), viewMenu = $state<SubKeyframeController>();
 
   const read = <T,>(...args: [...unknown[], T]): T => args[args.length - 1] as T;
@@ -62,7 +64,7 @@
 
   const off = editor.on((change) => {
     if (change === 'history' || change === 'content') revision++;
-    if (change === 'state' || change === 'brushes') stateVersion++;
+    if (change === 'state' || change === 'brushes' || change === 'references') stateVersion++;
     if (change === 'selection') selectionVersion++;
   });
   function redraw() { viewVersion++; renderer?.request(); }
@@ -217,7 +219,11 @@
     if (reselect && next === 'lasso') editor.setState({ tool: 'brush' });
     else if (reselect && (next === 'brush' || next === 'eraser')) void (next === 'brush' ? brushMenu : eraserMenu)?.enter();
     else if (reselect && next === 'eyedropper') void eyedropperMenu?.enter();
-    else editor.setState({ tool: next });
+    else if (reselect && next === 'reference') referenceTool?.open();
+    else {
+      editor.setState({ tool: next });
+      if (next === 'reference' && !editor.references.length) referenceTool?.open();
+    }
     syncInputOptions();
   }
   let rotation = $state(0), lastRotation = 0, scaleStep = $state(0), lastScale = 0;
@@ -453,6 +459,8 @@
       <Control onclick={() => { void chooseTool('fill'); }} aria-pressed={tool === 'fill'} aria-label="fill" title="fill an area with the brush color"><ToolIcon name="fill" /></Control>
       <Control onclick={() => { void chooseTool('eyedropper'); }} aria-pressed={tool === 'eyedropper'} aria-label="eyedropper"
         title="eyedropper · choose again for settings"><ToolIcon name="eyedropper" color={currentColor} /></Control>
+      <Control onclick={() => { void chooseTool('reference'); }} aria-pressed={tool === 'reference'} aria-label="reference"
+        title="reference image"><ReferenceIcon /></Control>
       <Control onclick={() => { void chooseTool('lasso'); }} aria-pressed={tool === 'lasso'} aria-label="lasso"><ToolIcon name="lasso" /></Control>
       <Control onclick={() => { void chooseTool('transform'); }} aria-pressed={tool === 'transform'} aria-label="transform"><ToolIcon name="transform" /></Control>
       <!-- Never disabled: a control that gains or loses its shortcut would shift every shortcut after it. -->
@@ -527,6 +535,7 @@
         {/if}
       </g>
     </svg>
+    <SharedReferenceTool bind:this={referenceTool} {editor} disabled={locked} onnotice={(message) => notice = message} />
   </div>
 </div>
 
