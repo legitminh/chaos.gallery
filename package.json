@@ -14,12 +14,12 @@
   },
   "dependencies": {
     "@fontsource/comic-neue": "^5.3.1",
-    "@legitminh/keyflow": "github:legitminh/keyflow#08b668486ad42f640fd827080f7cd18bf4a87ac8",
+    "@legitminh/keyflow": "github:legitminh/keyflow#638bcc8f3c3a7fe4f9d77d7ca0b10c1931c60a51",
     "@supabase/supabase-js": "^2.120.0",
     "fflate": "^0.8.3",
     "gifenc": "^1.0.3",
     "svelte": "^5.57.3",
-    "visual.editor": "github:legitminh/visual.editor#ce59bdfd3564387cc4c050b702e8673ac47ed5d1"
+    "visual.editor": "github:legitminh/visual.editor#9d7e5dcdb8871081d15cc462a010b8107003579e"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",
