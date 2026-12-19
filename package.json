@@ -13,7 +13,8 @@
     "worker:deploy": "pnpm --dir worker deploy"
   },
   "dependencies": {
-    "@legitminh/keyflow": "github:legitminh/keyflow#70f253d2e3ef674b1ba08881484af48a0fc0a483",
+    "@fontsource/comic-neue": "^5.3.1",
+    "@legitminh/keyflow": "github:legitminh/keyflow#b2f2764d813ad2bc0489b4f89a53231c026ef3f6",
     "@supabase/supabase-js": "^2.120.0",
     "fflate": "^0.8.3",
     "gifenc": "^1.0.3",

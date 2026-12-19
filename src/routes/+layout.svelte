@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import '@legitminh/keyflow/styles.css';
+  // Comic Neue, the default font's bundled stand-in where Comic Sans is not installed.
+  import '@fontsource/comic-neue/400.css';
+  import '@fontsource/comic-neue/700.css';
   import '../app.css';
   let { children }: { children: Snippet } = $props();
 
