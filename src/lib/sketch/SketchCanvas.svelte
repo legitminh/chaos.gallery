@@ -4,7 +4,7 @@
    * layer, with the round timer and a leave (Esc) control on the tool stream.
    */
   import { onMount, untrack, type Snippet } from 'svelte';
-  import { get_input_frame, active_input_frame, min_box, SubKeyframe, HorizontalSlider, NumberBox, resize_pause, type SubKeyframeController } from '@legitminh/keyflow';
+  import { get_input_frame, active_input_frame, min_box, SubKeyframe, HorizontalSlider, NumberBox, parse_number, resize_pause, type SubKeyframeController } from '@legitminh/keyflow';
   import { CanvasRenderer, InputController, ViewTransform, fromPointerEvents, rotateQuad, scaleQuad, translateQuad, moveCorner, moveEdge, edgeMidpoint, quadCenter,
     sanitizeBrush, KRITA_BASIC_PACK, type Brush, type VisualEditor, type Rect, type Quad } from 'visual.editor';
   import { ReferenceIcon, ReferenceTool as SharedReferenceTool } from 'visual.editor/keyflow';
@@ -430,7 +430,7 @@
     {#if kind === 'brush'}
       <span class="pair"><span class="stream-label">pen size</span><NumberBox resizePause autoSelectAllContent bind:value={penSize} min={1} max={300} step={1} width="4ch" label="pen size value" /></span>
       <HorizontalSlider glide terminal bind:value={penSize} min={1} max={300} step={1} speed={40} label="pen size" />
-      <span class="pair"><span class="stream-label">opacity</span><NumberBox resizePause autoSelectAllContent bind:value={penOpacity} min={1} max={100} step={1} width="4ch" label="brush opacity value" format={(value) => `${value}%`} /></span>
+      <span class="pair"><span class="stream-label">opacity</span><NumberBox resizePause autoSelectAllContent bind:value={penOpacity} min={1} max={100} step={1} width="4ch" label="brush opacity value" format={(value) => `${value}%`} parse={(text) => parse_number(text, '%')} /></span>
       <HorizontalSlider glide terminal bind:value={penOpacity} min={1} max={100} step={1} speed={50} label="brush opacity" />
       <span class="stream-break" aria-hidden="true"></span>
       <ColorPalette glide palette={paletteColors} selected={selectedPalette} recent={recentColors} onselect={selectPalette} onset={setPaletteColor} />

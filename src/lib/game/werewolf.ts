@@ -80,3 +80,10 @@ export const MAX_NOTE = 60;
 /** How long a hunter has to shoot, and how long the news shows between night and day. */
 export const HUNT_MS = 20_000;
 export const NEWS_MS = 7000;
+
+/** Each role in play once, in the roles' order, with how many players have it. */
+export function roleCounts(roles: RoleId[]): [RoleId, number][] {
+  const counts = new Map<RoleId, number>();
+  for (const role of roles) counts.set(role, (counts.get(role) ?? 0) + 1);
+  return ROLE_IDS.filter((id) => counts.has(id)).map((id) => [id, counts.get(id)!]);
+}

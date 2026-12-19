@@ -1,7 +1,9 @@
 :root {
   --min-box: 40px;
   --tool-font-size: calc(var(--min-box) * .44);
-  --page-max-width: calc(var(--min-box) * 30);
+  /* Text screens fill the width up to one page, then center; Keyflow's menus use the same width. Canvases use the full screen. */
+  --keyflow-page-width: calc(var(--min-box) * 30);
+  --page-max-width: var(--keyflow-page-width);
   --accent: #ffb703;
   --accent-2: #fb5607;
 }
@@ -38,7 +40,7 @@ button:disabled { opacity: .4; }
 /* Overlay pages (confirmations, prompts) cover the screen like a new page. */
 .overlay { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: color-mix(in srgb, var(--background) 70%, transparent);
   backdrop-filter: blur(6px); padding: 16px; }
-.overlay .card { background: var(--background); width: min(100%, calc(var(--min-box) * 14)); box-shadow: 0 20px 60px rgb(0 0 0 / .3); }
+.overlay .card { background: var(--background); width: min(100%, var(--page-max-width)); max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 20px 60px rgb(0 0 0 / .3); }
 
 /* While a drawing canvas is on screen nothing highlights (see SketchCanvas); text fields keep their selection. */
 html.drawing, html.drawing * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }

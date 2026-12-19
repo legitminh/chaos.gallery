@@ -36,5 +36,6 @@
 <style>
   .overlay.above { z-index: 1100; }
   /* A full page over the page: as wide as a page, scrolling on its own. */
-  .card.wide { width: min(100%, var(--page-max-width)); padding: calc(var(--min-box) / 3) max(12px, calc(var(--min-box) / 3)); max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; }
+  /* Every overlay page is as wide as a page (app.css); wide ones also get page gutters. */
+  .card.wide { padding: calc(var(--min-box) / 3) max(12px, calc(var(--min-box) / 3)); }
 </style>

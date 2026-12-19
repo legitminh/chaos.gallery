@@ -92,23 +92,26 @@ const PLAIN: Partial<Settings> = { type: 'sequential', pattern: 'alternate', fir
 
 /** Game modes in the lobby: each is a set of settings the host can keep changing. */
 /** `loose`: keys the preset sets but that may change without leaving it. */
-export interface Preset { id: string; label: string; about: string; patch: Partial<Settings>; loose?: (keyof Settings)[] }
+export const GAME_TAGS = ['drawing', 'writing', 'guessing', 'music', 'social deduction'] as const;
+export type GameTag = typeof GAME_TAGS[number];
+/** `tags`: kinds of game, for filtering the game menu; a game can be several. */
+export interface Preset { id: string; label: string; about: string; tags: GameTag[]; patch: Partial<Settings>; loose?: (keyof Settings)[] }
 export const PRESETS: Preset[] = [
-  { id: 'sequential', label: 'sequential', about: 'write a prompt, draw what you get, describe what you see, pass it on.', patch: { ...PLAIN } },
-  { id: 'memory', label: 'from memory', about: 'see a drawing for a few seconds, then redraw it from memory.', patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', peekSeconds: 6 } },
-  { id: 'blind', label: 'blindfold', about: 'your strokes stay invisible until the reveal.', patch: { ...PLAIN, blind: true } },
-  { id: 'pile', label: 'pile on', about: 'each player adds to the drawing they get. one picture grows down the chain.', patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', addOn: 'continue' } },
-  { id: 'gap', label: 'fill the gap', about: 'part of the drawing you get is blanked out. fill it in.', patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', addOn: 'gap' } },
-  { id: 'flipbook', label: 'flipbook', about: 'each player draws the next frame over a faint copy of the last one. plays back as an animation.', patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', animation: true } },
-  { id: 'story', label: 'story', about: 'no drawing: each player continues the line they get.', patch: { ...PLAIN, pattern: 'texts' } },
-  { id: 'masterpiece', label: 'masterpiece', about: 'one long drawing each, no passing, then a gallery vote.', patch: { ...PLAIN, firstKind: 'sketch', rounds: 1, perPlayer: false, sketchSeconds: 600, voteArt: true }, loose: ['sketchSeconds', 'voteArt'] },
-  { id: 'bookends', label: 'bookends', about: 'you write the first prompt of your stream and describe its final drawing.', patch: { ...PLAIN, bookend: true } },
-  { id: 'icebreaker', label: 'icebreaker', about: 'answer a question about yourself; your answer is the first prompt.', patch: { ...PLAIN, icebreaker: true } },
-  { id: 'tagteam', label: 'tag team', about: 'pairs share one live canvas and one place in the chain.', patch: { ...PLAIN, teamSize: 2 } },
-  { id: 'test', label: 'test', about: 'free drawing with no timer, until the host exits. good for trying the tools.', patch: { ...PLAIN, firstKind: 'sketch', rounds: 1, perPlayer: false, speed: 'host', test: true } },
-  { id: 'words', label: 'guess the word', about: 'one player draws a secret word while everyone else guesses in chat.', patch: { type: 'words' } },
-  { id: 'songs', label: 'guess the song', about: 'one player plays a secret song on a keyboard while everyone else listens and guesses in chat.', patch: { type: 'songs' } },
-  { id: 'werewolf', label: 'werewolf', about: 'social deduction: secret roles act at night, then the village talks and votes someone out by day. find the werewolves before they outnumber you.', patch: { type: 'werewolf' } }
+  { id: 'sequential', label: 'sequential', about: 'write a prompt, draw what you get, describe what you see, pass it on.', tags: ['drawing', 'writing'], patch: { ...PLAIN } },
+  { id: 'memory', label: 'from memory', about: 'see a drawing for a few seconds, then redraw it from memory.', tags: ['drawing'], patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', peekSeconds: 6 } },
+  { id: 'blind', label: 'blindfold', about: 'your strokes stay invisible until the reveal.', tags: ['drawing', 'writing'], patch: { ...PLAIN, blind: true } },
+  { id: 'pile', label: 'pile on', about: 'each player adds to the drawing they get. one picture grows down the chain.', tags: ['drawing'], patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', addOn: 'continue' } },
+  { id: 'gap', label: 'fill the gap', about: 'part of the drawing you get is blanked out. fill it in.', tags: ['drawing'], patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', addOn: 'gap' } },
+  { id: 'flipbook', label: 'flipbook', about: 'each player draws the next frame over a faint copy of the last one. plays back as an animation.', tags: ['drawing'], patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', animation: true } },
+  { id: 'story', label: 'story', about: 'no drawing: each player continues the line they get.', tags: ['writing'], patch: { ...PLAIN, pattern: 'texts' } },
+  { id: 'masterpiece', label: 'masterpiece', about: 'one long drawing each, no passing, then a gallery vote.', tags: ['drawing'], patch: { ...PLAIN, firstKind: 'sketch', rounds: 1, perPlayer: false, sketchSeconds: 600, voteArt: true }, loose: ['sketchSeconds', 'voteArt'] },
+  { id: 'bookends', label: 'bookends', about: 'you write the first prompt of your stream and describe its final drawing.', tags: ['drawing', 'writing'], patch: { ...PLAIN, bookend: true } },
+  { id: 'icebreaker', label: 'icebreaker', about: 'answer a question about yourself; your answer is the first prompt.', tags: ['drawing', 'writing'], patch: { ...PLAIN, icebreaker: true } },
+  { id: 'tagteam', label: 'tag team', about: 'pairs share one live canvas and one place in the chain.', tags: ['drawing', 'writing'], patch: { ...PLAIN, teamSize: 2 } },
+  { id: 'test', label: 'test', about: 'free drawing with no timer, until the host exits. good for trying the tools.', tags: ['drawing'], patch: { ...PLAIN, firstKind: 'sketch', rounds: 1, perPlayer: false, speed: 'host', test: true } },
+  { id: 'words', label: 'guess the word', about: 'one player draws a secret word while everyone else guesses in chat.', tags: ['drawing', 'guessing'], patch: { type: 'words' } },
+  { id: 'songs', label: 'guess the song', about: 'one player plays a secret song on a keyboard while everyone else listens and guesses in chat.', tags: ['music', 'guessing'], patch: { type: 'songs' } },
+  { id: 'werewolf', label: 'werewolf', about: 'social deduction: secret roles act at night, then the village talks and votes someone out by day. find the werewolves before they outnumber you.', tags: ['social deduction'], patch: { type: 'werewolf' } }
 ];
 
 /** The preset the settings match, if any. */
