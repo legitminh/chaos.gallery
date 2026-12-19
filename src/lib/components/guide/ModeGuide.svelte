@@ -15,7 +15,7 @@
   const step = $derived<Step | undefined>(guide.steps[index]);
   const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const DURATION: Record<Step['phase'], number> = { work: 3400, pass: 1700, reveal: 4200, vote: 3000, pick: 2600, guess: 4600, standings: 3200 };
+  const DURATION: Record<Step['phase'], number> = { work: 3400, pass: 1700, reveal: 4200, vote: 3000, pick: 2600, guess: 4600, standings: 3200, wolf: 4200 };
   const duration = (value: Step | undefined) => !value ? 3000 : DURATION[value.phase] + (value.cards.some((card) => card.peek) ? 1200 : 0);
   let timer: ReturnType<typeof setTimeout> | undefined, frames: ReturnType<typeof setInterval> | undefined;
   function schedule() {
@@ -48,7 +48,19 @@
   <p class="about">{about}</p>
 
   <div class="stage" aria-hidden="true" style:--seats={n}>
-    {#if step && (step.phase === 'pick' || step.phase === 'guess' || step.phase === 'standings')}
+    {#if step?.phase === 'wolf'}
+      {#key index}
+        <div class="wolf-scene" class:night={step.night}>
+          {#each guide.seats as team, seat (seat)}
+            <div class="wolf-seat" class:dead={step.dead?.includes(seat)} style:--i={seat}>
+              <span class="mark">{step.marks?.[seat] ?? ''}</span>
+              {#each team as actor (actor)}<span class="avatar big" style:background={color(actor)}>{ACTORS[actor].name[0]}</span>{/each}
+              <span class="name">{names(seat)}</span>
+            </div>
+          {/each}
+        </div>
+      {/key}
+    {:else if step && (step.phase === 'pick' || step.phase === 'guess' || step.phase === 'standings')}
       <div class="seats">
         {#each guide.seats as team, seat (seat)}
           <div class="seat" class:artist={step.artist === seat}>
@@ -166,6 +178,12 @@
   .flip { width: min(60%, 280px); }
   .exit { font-weight: 700; }
   .words-scene { padding: 10px 0; min-height: 140px; }
+  .wolf-scene { display: flex; justify-content: space-around; padding: 18px 8px; border-radius: 14px; transition: background .6s; background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  .wolf-scene.night { background: #1b1f3b; color: #e8e8ff; }
+  .wolf-seat { display: flex; flex-direction: column; align-items: center; gap: 4px; animation: pop .4s calc(var(--i) * .1s) both; }
+  .wolf-seat.dead { opacity: .4; filter: grayscale(1); }
+  .wolf-seat .mark { min-height: 1.4em; font-size: .6em; white-space: nowrap; }
+  .avatar.big { width: 2.2em; height: 2.2em; font-size: .7em; }
   .chips { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
   .chip { padding: 6px 14px; border-radius: 999px; border: 2px solid color-mix(in srgb, var(--tertiary) 70%, transparent); font-weight: 700; animation: pop .4s calc(var(--i) * .15s) both; }
   .chip.picked { animation: pop .4s calc(var(--i) * .15s) both, pick .4s 1.3s forwards; }

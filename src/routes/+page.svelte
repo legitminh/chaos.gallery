@@ -10,7 +10,8 @@
   import Results from '../lib/components/Results.svelte';
   import WordTurn from '../lib/components/WordTurn.svelte';
   import WordResults from '../lib/components/WordResults.svelte';
-  import { session } from '../lib/game/session.svelte';
+  import WolfGame from '../lib/components/WolfGame.svelte';
+  import { session, isWolfPhase } from '../lib/game/session.svelte';
   import { initAccount, takeRejoin } from '../lib/account.svelte';
   import { KEYFLOW_OPTIONS } from '../lib/preferences';
 
@@ -49,7 +50,7 @@
   /** Screens that fill the viewport and page nothing: drawing, and guessing (the chat scrolls itself). */
   const fullScreen = $derived.by(() => {
     const phase = session.phase;
-    return (phase.name === 'round' && phase.kind === 'sketch') || phase.name === 'draw' || phase.name === 'choose';
+    return (phase.name === 'round' && phase.kind === 'sketch') || phase.name === 'draw' || phase.name === 'choose' || isWolfPhase(phase);
   });
   const back = () => history.length > 1 && document.referrer === '' ? history.back() : go('#home');
 </script>
@@ -67,7 +68,8 @@
         {:else if phase.name === 'vote'}{#key phase.category}<Vote category={phase.category} deadline={phase.deadline} />{/key}
         {:else if phase.name === 'results'}<Results winners={phase.winners} />
         {:else if phase.name === 'choose' || phase.name === 'draw' || phase.name === 'turnEnd'}{#key phase.turn}<WordTurn {phase} />{/key}
-        {:else if phase.name === 'standings'}<WordResults />{/if}
+        {:else if phase.name === 'standings'}<WordResults />
+        {:else if phase.name === 'night' || phase.name === 'dawn' || phase.name === 'day' || phase.name === 'verdict' || phase.name === 'hunt' || phase.name === 'wolfEnd'}<WolfGame {phase} />{/if}
       {:else}<Home {go} />{/if}
     </main>
   </Document>

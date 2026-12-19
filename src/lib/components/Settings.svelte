@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { KeypathToggle, keypath_visibility, lockstep_scrolling, min_box, set_theme_id, state_theme, themes, type ThemeId } from '@legitminh/keyflow';
+  import { fonts, KeypathToggle, keypath_visibility, lockstep_scrolling, min_box, set_text_font, set_theme_id, state_theme, themes, type ThemeId } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
+  import { FONTS } from '../preferences';
 
   let { back }: { back: () => void } = $props();
   const DEFAULT_BOX = 40;
@@ -15,6 +16,13 @@
   <div class="row">
     {#each themeIds as id (id)}
       <Control onclick={() => set_theme_id(id)} aria-pressed={state_theme.theme_id === id}>{id === 'system' ? 'system' : (themes[id].colorScheme ?? themes[id].name).toLowerCase()}{state_theme.theme_id === id ? ' ✓' : ''}</Control>
+    {/each}
+  </div>
+
+  <h2>font</h2>
+  <div class="row">
+    {#each FONTS as font (font.id)}
+      <Control onclick={() => set_text_font(font.stack)} aria-pressed={fonts.text === font.stack}><span style:font-family={font.stack}>{font.label}</span>{fonts.text === font.stack ? ' ✓' : ''}</Control>
     {/each}
   </div>
 

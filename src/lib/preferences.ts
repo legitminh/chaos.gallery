@@ -1,10 +1,24 @@
-/** Keyflow's display preferences (theme, size, scrolling, shortcut labels), saved under the player data prefix. */
-import { detect_keypath_visible, keypath_visibility, lockstep_scrolling, min_box, set_theme_id, themes, type KeyflowOptions } from '@legitminh/keyflow';
+/** Keyflow's display preferences (theme, size, scrolling, shortcut labels, font), saved under the player data prefix. */
+import { default_font_stack, detect_keypath_visible, keypath_visibility, lockstep_scrolling, min_box, set_text_font, set_theme_id, themes, type KeyflowOptions } from '@legitminh/keyflow';
 import { onPlayerDataReplaced } from './storage';
 
-export const KEYFLOW_OPTIONS = { storagePrefix: 'chaos-gallery:', keypathVisible: 'auto', themeId: 'system', minBox: 40, lockstep: false } satisfies KeyflowOptions;
+const PREFIX = 'chaos-gallery:';
+const read = (key: string) => { try { return localStorage.getItem(PREFIX + key); } catch { return null; } };
 
-const read = (key: string) => { try { return localStorage.getItem(KEYFLOW_OPTIONS.storagePrefix + key); } catch { return null; } };
+/**
+ * Text fonts offered in settings. Comic Sans is the default where the system has it; the site bundles
+ * Comic Neue (SIL OFL), its free look-alike, for everywhere else, since Comic Sans itself may not be redistributed.
+ */
+export const FONTS = [
+  { id: 'comic', label: 'comic sans', stack: `"Comic Sans MS", "Comic Sans", "Comic Neue", cursive` },
+  { id: 'mono', label: 'mono', stack: default_font_stack },
+  { id: 'sans', label: 'sans serif', stack: `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif` },
+  { id: 'serif', label: 'serif', stack: `Georgia, "Times New Roman", serif` },
+  { id: 'rounded', label: 'rounded', stack: `ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, sans-serif` },
+] as const;
+const DEFAULT_FONT = FONTS[0].stack;
+
+export const KEYFLOW_OPTIONS = { storagePrefix: PREFIX, keypathVisible: 'auto', themeId: 'system', minBox: 40, lockstep: false, fonts: { text: DEFAULT_FONT } } satisfies KeyflowOptions;
 
 // Keyflow reads these once at startup; read them again when an account's preferences replace this browser's.
 onPlayerDataReplaced(() => {
@@ -16,4 +30,5 @@ onPlayerDataReplaced(() => {
   lockstep_scrolling.set(scroll === null ? KEYFLOW_OPTIONS.lockstep : scroll !== 'false');
   const keypath = read('keypath_visible');
   keypath_visibility.set(keypath === null ? detect_keypath_visible() : keypath !== 'false');
+  void set_text_font(read('text_font') ?? DEFAULT_FONT);
 });
