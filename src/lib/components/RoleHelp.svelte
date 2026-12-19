@@ -11,7 +11,7 @@
 
 <Control class="help" onclick={() => open = true} aria-label={`what the ${info.label} does`} title={`what the ${info.label} does`}><span class="help-mark" aria-hidden="true">?</span></Control>
 
-<Overlay bind:open label={info.label}>
+<Overlay bind:open label={info.label} detached>
   <h2><span aria-hidden="true">{info.icon}</span> {info.label}</h2>
   <p class="team">team: <strong>{info.team === 'wolves' ? 'werewolves' : 'village'}</strong></p>
   <p>{info.about}</p>

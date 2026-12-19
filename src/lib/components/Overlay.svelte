@@ -3,7 +3,9 @@
   import { InputFrame, create_input_frame, input_frame_manager } from '@legitminh/keyflow';
 
   /** A page over the page: its own input frame, so only its controls respond until it closes. */
-  let { open = $bindable(false), label, wide = false, children }: { open?: boolean; label: string; wide?: boolean; children: Snippet } = $props();
+  let { open = $bindable(false), label, wide = false, detached = false, children }: { open?: boolean; label: string; wide?: boolean; detached?: boolean; children: Snippet } = $props();
+  /** Lives on <body>: wide pages, and small pages opened from inside styled text (so they inherit none of it). */
+  const onBody = $derived(wide || detached);
   const frame = create_input_frame({ name: untrack(() => label) });
   let pushed = false, opener: HTMLElement | null = null;
   $effect(() => {
@@ -25,7 +27,7 @@
 
 <InputFrame {frame}>
   {#if open}
-    <div class="overlay" class:above={wide} role="dialog" aria-modal="true" aria-label={label} use:portal={wide}>
+    <div class="overlay" class:above={onBody} role="dialog" aria-modal="true" aria-label={label} use:portal={onBody}>
       <div class="card" class:wide class:page={wide}>{@render children()}</div>
     </div>
   {/if}
