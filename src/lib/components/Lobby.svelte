@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { HorizontalSlider, LineTextBox, NumberBox, SubKeyframe, resize_pause } from '@legitminh/keyflow';
+  import { HorizontalSlider, LineTextBox, NumberBox, SubKeyframe, parse_number, resize_pause } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
   import Avatar from './Avatar.svelte';
   import Overlay from './Overlay.svelte';
@@ -8,7 +8,9 @@
   import Profile from './Profile.svelte';
   import Account from './Account.svelte';
   import RoleHelp from './RoleHelp.svelte';
-  import { DEFAULT_ROLE_LIST, MAX_ROLE_LIST, ROLES, ROLE_IDS, rolesFor, roleSummary, type RoleId } from '../game/werewolf';
+  import RoleListEditor from './RoleListEditor.svelte';
+  import GameMenu from './GameMenu.svelte';
+  import { DEFAULT_ROLE_LIST, MAX_ROLE_LIST, ROLES, rolesFor, roleCounts, type RoleId } from '../game/werewolf';
   import { accountsEnabled, account } from '../account.svelte';
   import { PLAYLISTS, playlistOf } from '../game/songs';
   import { isTurnGame } from '../game/lists';
@@ -41,6 +43,11 @@
   }
   const link = $derived(shared ? `${location.origin}${location.pathname}?join=${shared.code}` : '');
   const seconds = (value: number) => `${value} s`;
+  /** Peek time: 0 is off, and typing "off" turns it off. */
+  const peekText = (value: number) => value ? seconds(value) : 'off';
+  const peekParse = (text: string) => /^\s*off\s*$/i.test(text) ? 0 : parse_number(text, 's');
+  /** Rounds per player read "× 2"; typing 2, x2 or × 2 all mean 2. */
+  const roundsParse = (text: string) => parse_number(text.replace(/^\s*[×x*]\s*/i, ''));
   /** The turn modes: guess the word, guess the song. */
   const words = $derived(!!settings && isTurnGame(settings));
   const songs = $derived(settings?.type === 'songs');
@@ -48,7 +55,8 @@
   const roleList = $derived<RoleId[]>(settings?.wolfRoles ?? DEFAULT_ROLE_LIST);
   const inPlay = $derived(rolesFor(roleList, shared?.players.length ?? 0));
   const setRoles = (list: RoleId[]) => session.updateSettings({ wolfRoles: list.slice(0, MAX_ROLE_LIST) });
-  const roleItems = (on_pick: (role: RoleId) => void, current?: RoleId) => ROLE_IDS.map((id) => ({ id, label: `${ROLES[id].icon} ${ROLES[id].label}${id === current ? ' ✓' : ''}`, on_select: () => on_pick(id) }));
+  /** The role list editor's tool: while one is on, Escape turns it off instead of leaving the lobby. */
+  let roleTool = $state<'insert' | 'edit' | 'remove'>();
   const preset = $derived(settings ? presetOf(settings) : undefined);
   const typeLabel = $derived(preset?.label ?? 'custom');
   const test = $derived(!!settings?.test);
@@ -109,7 +117,7 @@
     <p aria-live="polite">{session.linked ? 'waiting for the lobby…' : 'connecting to the host…'}</p>
   {:else if settings}
     <div class="toolbar">
-      <Control keys="esc" onclick={() => session.leave()}>leave lobby</Control>
+      <Control keys={roleTool ? undefined : 'esc'} onclick={() => session.leave()}>leave lobby</Control>
       <h1>lobby</h1>
       <span class="spacer"></span>
       {#if host}
@@ -153,22 +161,7 @@
         <span class="stream-label">type</span>
         <Control class="help" onclick={() => explain()} aria-label={`how ${typeLabel} works`} title={`how ${typeLabel} works`}><span class="help-mark" aria-hidden="true">?</span></Control>
         <!-- Everyone can browse the game types and their guides; a player who isn't the host suggests one instead. -->
-        <SubKeyframe label={`game type: ${typeLabel}`}>
-          {#snippet children(menu)}
-            {#if !host}<p class="muted">only the host changes the game. choose one to suggest it.</p>{/if}
-            <ul class="modes">
-              {#each PRESETS as item (item.id)}
-                <li>
-                  <Control class="help" onclick={() => explain(item)} aria-label={`how ${item.label} works`} title={`how ${item.label} works`}><span class="help-mark" aria-hidden="true">?</span></Control>
-                  <span class="mode">
-                    <Control onclick={() => { choosePreset(item); menu.exit(); }} aria-pressed={item.id === preset?.id}>{item.label}{item.id === preset?.id ? ' ✓' : ''}</Control>
-                    <span class="muted mode-about">{item.about}</span>
-                  </span>
-                </li>
-              {/each}
-            </ul>
-          {/snippet}
-        </SubKeyframe>
+        <GameMenu label={`game type: ${typeLabel}`} current={preset?.id} {host} explain={(item) => explain(item)} choose={choosePreset} />
         {#if suggested}<span class="muted" role="status">suggested {suggested} to the host.</span>{/if}
         <span class="muted">{preset?.about ?? 'a mix of the modifiers below.'}</span>
       </div>
@@ -177,7 +170,7 @@
         <span class="stream-label">rounds</span>
         {#if host}
           <NumberBox value={settings.rounds} min={settings.perPlayer ? 0.5 : 1} max={settings.perPlayer ? 4 : 64} step={settings.perPlayer ? 0.5 : 1} width="5ch" label="rounds"
-            format={(value) => settings.perPlayer ? `× ${value}` : String(value)} onchange={(value) => session.updateSettings({ rounds: value })} />
+            format={(value) => settings.perPlayer ? `× ${value}` : String(value)} parse={roundsParse} onchange={(value) => session.updateSettings({ rounds: value })} />
           <Control onclick={() => session.updateSettings({ perPlayer: !settings.perPlayer, rounds: 1 })} aria-pressed={settings.perPlayer}>rounds × players: {settings.perPlayer ? 'on' : 'off'}</Control>
         {:else}<strong>{settings.perPlayer ? `× ${settings.rounds} players` : settings.rounds}</strong>{/if}
         {#if words}<span class="muted">= {rounds} {rounds === 1 ? 'turn' : 'turns'} now (one {songs ? 'song' : 'drawing'} each)</span>
@@ -187,41 +180,20 @@
       {#if wolf}
         <div class="row">
           <span class="stream-label">night</span>
-          {#if host}<NumberBox value={settings.nightSeconds} min={10} max={300} step={5} width="5ch" label="night seconds" format={seconds} onchange={(value) => session.updateSettings({ nightSeconds: value })} />
+          {#if host}<NumberBox value={settings.nightSeconds} min={10} max={300} step={5} width="5ch" label="night seconds" unit="s" onchange={(value) => session.updateSettings({ nightSeconds: value })} />
           {:else}<strong>{seconds(settings.nightSeconds)}</strong>{/if}
           <span class="stream-label">day (talk & vote)</span>
-          {#if host}<NumberBox value={settings.daySeconds} min={20} max={900} step={10} width="5ch" label="day seconds" format={seconds} onchange={(value) => session.updateSettings({ daySeconds: value })} />
+          {#if host}<NumberBox value={settings.daySeconds} min={20} max={900} step={10} width="5ch" label="day seconds" unit="s" onchange={(value) => session.updateSettings({ daySeconds: value })} />
           {:else}<strong>{seconds(settings.daySeconds)}</strong>{/if}
         </div>
-        <div class="row">
-          <span class="stream-label">in play now</span>
-          <strong>{roleSummary(inPlay) || 'nobody yet'}</strong>
+        <div class="row in-play">
+          <span class="stream-label">in play · {shared.players.length} {shared.players.length === 1 ? 'player' : 'players'}</span>
+          {#each roleCounts(inPlay) as [id, count] (id)}
+            <span class="pair">{count} × <span aria-hidden="true">{ROLES[id].icon}</span>{ROLES[id].label}<RoleHelp role={id} /></span>
+          {:else}<strong>nobody yet</strong>{/each}
           {#if !inPlay.includes('werewolf')}<span class="notice">no werewolf yet: the village wins at once.</span>{/if}
         </div>
-        <div class="row roles-legend">
-          <span class="stream-label">roles</span>
-          {#each ROLE_IDS as id (id)}<span class="pair"><span aria-hidden="true">{ROLES[id].icon}</span>{ROLES[id].label}<RoleHelp role={id} /></span>{/each}
-        </div>
-        <h3>role list</h3>
-        <p class="muted">each player who joins adds the next role on the list; players past the end are villagers. roles are dealt at random when the game starts.</p>
-        <ol class="role-list">
-          {#each roleList as role, index (index)}
-            <li class:active={index < shared.players.length}>
-              <span class="slot-no muted" title={`added when player ${index + 1} joins`}>{index + 1}</span>
-              {#if host}
-                <SubKeyframe label={`${ROLES[role].icon} ${ROLES[role].label}`} items={roleItems((next) => setRoles(roleList.map((item, i) => i === index ? next : item)), role)} />
-              {:else}<strong><span aria-hidden="true">{ROLES[role].icon}</span> {ROLES[role].label}</strong>{/if}
-              <RoleHelp {role} />
-              {#if host}<Control onclick={() => setRoles(roleList.filter((_, i) => i !== index))} aria-label={`remove role ${index + 1}`} title="remove"><span aria-hidden="true">✕</span></Control>{/if}
-            </li>
-          {/each}
-        </ol>
-        {#if host}
-          <div class="row">
-            {#if roleList.length < MAX_ROLE_LIST}<SubKeyframe label="add role" items={roleItems((next) => setRoles([...roleList, next]))} />{/if}
-            <Control onclick={() => setRoles([...DEFAULT_ROLE_LIST])}>reset role list</Control>
-          </div>
-        {/if}
+        <RoleListEditor list={roleList} {host} players={shared.players.length} set={setRoles} bind:tool={roleTool} />
       {:else if words}
         {#if songs}
         <div class="row">
@@ -254,10 +226,10 @@
           {#if host}<NumberBox value={settings.wordChoices} min={1} max={10} step={1} width="4ch" label="word choices" onchange={(value) => session.updateSettings({ wordChoices: value })} />
           {:else}<strong>{settings.wordChoices}</strong>{/if}
           <span class="stream-label">pick time</span>
-          {#if host}<NumberBox value={settings.chooseSeconds} min={3} max={120} step={1} width="5ch" label="pick seconds" format={seconds} onchange={(value) => session.updateSettings({ chooseSeconds: value })} />
+          {#if host}<NumberBox value={settings.chooseSeconds} min={3} max={120} step={1} width="5ch" label="pick seconds" unit="s" onchange={(value) => session.updateSettings({ chooseSeconds: value })} />
           {:else}<strong>{seconds(settings.chooseSeconds)}</strong>{/if}
           <span class="stream-label">{songs ? 'play time' : 'draw time'}</span>
-          {#if host}<NumberBox value={settings.drawSeconds} min={10} max={900} step={5} width="5ch" label={songs ? 'play seconds' : 'draw seconds'} format={seconds} onchange={(value) => session.updateSettings({ drawSeconds: value })} />
+          {#if host}<NumberBox value={settings.drawSeconds} min={10} max={900} step={5} width="5ch" label={songs ? 'play seconds' : 'draw seconds'} unit="s" onchange={(value) => session.updateSettings({ drawSeconds: value })} />
           {:else}<strong>{seconds(settings.drawSeconds)}</strong>{/if}
         </div>
         <div class="row">
@@ -286,7 +258,7 @@
       </div>
       <div class="row">
         <span class="stream-label">from memory</span>
-        {#if host}<NumberBox value={settings.peekSeconds} min={0} max={60} step={1} width="5ch" label="peek seconds" format={(value) => value ? `${value} s` : 'off'} onchange={(value) => session.updateSettings({ peekSeconds: value })} />
+        {#if host}<NumberBox value={settings.peekSeconds} min={0} max={60} step={1} width="5ch" label="peek seconds" format={peekText} parse={peekParse} onchange={(value) => session.updateSettings({ peekSeconds: value })} />
         {:else}<strong>{settings.peekSeconds ? seconds(settings.peekSeconds) : 'off'}</strong>{/if}
         <span class="muted">{settings.peekSeconds ? 'what came before hides after this long' : 'what came before stays in view'}</span>
       </div>
@@ -299,7 +271,7 @@
         {@render toggle('animation', 'flipbook')}
         {#if settings.animation}
           <span class="stream-label">frame</span>
-          {#if host}<NumberBox value={settings.frameMs} min={40} max={2000} step={10} width="6ch" label="frame milliseconds" format={(value) => `${value} ms`} onchange={(value) => session.updateSettings({ frameMs: value })} />
+          {#if host}<NumberBox value={settings.frameMs} min={40} max={2000} step={10} width="6ch" label="frame milliseconds" unit="ms" onchange={(value) => session.updateSettings({ frameMs: value })} />
           {:else}<strong>{settings.frameMs} ms</strong>{/if}
         {/if}
         {@render toggle('blind', 'blindfold')}
@@ -323,10 +295,10 @@
       {#if settings.speed !== 'host'}
       <div class="row">
         <span class="stream-label">text round</span>
-        {#if host}<NumberBox value={settings.textSeconds} min={5} max={600} step={5} width="5ch" label="text round seconds" format={seconds} onchange={(value) => session.updateSettings({ textSeconds: value })} />
+        {#if host}<NumberBox value={settings.textSeconds} min={5} max={600} step={5} width="5ch" label="text round seconds" unit="s" onchange={(value) => session.updateSettings({ textSeconds: value })} />
         {:else}<strong>{seconds(settings.textSeconds)}</strong>{/if}
         <span class="stream-label">sketch round</span>
-        {#if host}<NumberBox value={settings.sketchSeconds} min={10} max={900} step={5} width="5ch" label="sketch round seconds" format={seconds} onchange={(value) => session.updateSettings({ sketchSeconds: value })} />
+        {#if host}<NumberBox value={settings.sketchSeconds} min={10} max={900} step={5} width="5ch" label="sketch round seconds" unit="s" onchange={(value) => session.updateSettings({ sketchSeconds: value })} />
         {:else}<strong>{seconds(settings.sketchSeconds)}</strong>{/if}
         {#if settings.speed !== 'steady'}<span class="muted">(the middle round's length)</span>{/if}
       </div>
@@ -336,7 +308,7 @@
         {#if host}<Control onclick={() => session.updateSettings({ voteArt: !settings.voteArt })} aria-pressed={settings.voteArt}>vote best art: {settings.voteArt ? 'on' : 'off'}</Control>
         {:else}<span>vote best art: <strong>{settings.voteArt ? 'on' : 'off'}</strong></span>{/if}
         {#if settings.voteArt}
-          {#if host}<NumberBox value={settings.voteArtSeconds} min={5} max={120} step={0.5} width="5ch" label="art vote seconds" format={seconds} onchange={(value) => session.updateSettings({ voteArtSeconds: value })} />
+          {#if host}<NumberBox value={settings.voteArtSeconds} min={5} max={120} step={0.5} width="5ch" label="art vote seconds" unit="s" onchange={(value) => session.updateSettings({ voteArtSeconds: value })} />
           {:else}<strong>{seconds(settings.voteArtSeconds)}</strong>{/if}
         {/if}
       </div>
@@ -344,7 +316,7 @@
         {#if host}<Control onclick={() => session.updateSettings({ votePrompt: !settings.votePrompt })} aria-pressed={settings.votePrompt}>vote best prompt: {settings.votePrompt ? 'on' : 'off'}</Control>
         {:else}<span>vote best prompt: <strong>{settings.votePrompt ? 'on' : 'off'}</strong></span>{/if}
         {#if settings.votePrompt}
-          {#if host}<NumberBox value={settings.votePromptSeconds} min={5} max={120} step={0.5} width="5ch" label="prompt vote seconds" format={seconds} onchange={(value) => session.updateSettings({ votePromptSeconds: value })} />
+          {#if host}<NumberBox value={settings.votePromptSeconds} min={5} max={120} step={0.5} width="5ch" label="prompt vote seconds" unit="s" onchange={(value) => session.updateSettings({ votePromptSeconds: value })} />
           {:else}<strong>{seconds(settings.votePromptSeconds)}</strong>{/if}
         {/if}
       </div>
@@ -354,9 +326,9 @@
       <div class="row">
         <span class="stream-label">canvas</span>
         {#if host}
-          <NumberBox value={settings.canvasWidth} min={MIN_SIDE} max={MAX_SIDE} step={1} width="6ch" label="canvas width" format={(value) => `${value} w`} onchange={(value) => session.updateSettings({ canvasWidth: value })} />
+          <NumberBox value={settings.canvasWidth} min={MIN_SIDE} max={MAX_SIDE} step={1} width="6ch" label="canvas width" unit="w" onchange={(value) => session.updateSettings({ canvasWidth: value })} />
           <span aria-hidden="true">×</span>
-          <NumberBox value={settings.canvasHeight} min={MIN_SIDE} max={MAX_SIDE} step={1} width="6ch" label="canvas height" format={(value) => `${value} h`} onchange={(value) => session.updateSettings({ canvasHeight: value })} />
+          <NumberBox value={settings.canvasHeight} min={MIN_SIDE} max={MAX_SIDE} step={1} width="6ch" label="canvas height" unit="h" onchange={(value) => session.updateSettings({ canvasHeight: value })} />
           <Control onclick={() => session.updateSettings({ canvasWidth: 4096, canvasHeight: 3072 })}>reset canvas</Control>
         {:else}<strong>{settings.canvasWidth} × {settings.canvasHeight} px</strong>{/if}
       </div>
@@ -413,20 +385,11 @@
   .name { font-weight: 600; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tag { font-size: .8em; padding: 0 .5ch; border-radius: 4px; background: color-mix(in srgb, var(--accent) 35%, transparent); }
   .start { margin-top: calc(var(--min-box) / 2); }
-  .modes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: calc(var(--min-box) / 6); }
-  .modes li { display: flex; align-items: flex-start; gap: .6ch; }
-  .mode { display: flex; flex-direction: column; min-width: 0; }
-  .mode-about { font-size: .85em; padding-inline: .5ch; }
   :global(.help) { flex: none; }
   :global(.help button) { border-radius: 999px; white-space: nowrap; }
   /* Keyflow wraps a button's shortcut and label when tight; keep the ? beside its shortcut. */
   :global(.help .button) { flex-wrap: nowrap; }
   .help-mark { display: inline-grid; place-items: center; width: 1.3em; height: 1.3em; border-radius: 50%; border: 2px solid currentColor; font-weight: 800; font-size: .85em; line-height: 1; }
-  .role-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--min-box) * 8.5), 1fr)); gap: 2px calc(var(--min-box) / 4); }
-  .role-list li { display: flex; align-items: center; gap: .5ch; padding: 0 6px; border-radius: 10px; opacity: .6; }
-  .role-list li.active { opacity: 1; background: color-mix(in srgb, var(--accent) 18%, transparent); }
-  .role-list li :global(button) { white-space: nowrap; }
-  .slot-no { min-width: 2.5ch; text-align: right; font-variant-numeric: tabular-nums; }
-  .roles-legend { gap: calc(var(--min-box) / 6) calc(var(--min-box) / 2); }
+  .in-play { gap: calc(var(--min-box) / 6) calc(var(--min-box) / 2); }
   @keyframes pop { from { transform: scale(.7); opacity: 0; } }
 </style>

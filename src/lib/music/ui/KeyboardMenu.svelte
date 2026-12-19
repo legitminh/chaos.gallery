@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { NumberBox, SubKeyframe } from '@legitminh/keyflow';
+  import { NumberBox, SubKeyframe, parse_number } from '@legitminh/keyflow';
   import Control from '../../sketch/Control.svelte';
   import { instruments, instrumentById } from '../audio/instruments';
   import { parseOctaveRange } from '../notes';
@@ -39,7 +39,7 @@
       <div class="row"><Control onclick={() => setKeyboard({ transposed: !keyboard.transposed })} aria-pressed={keyboard.transposed}>transpose: {keyboard.transposed ? 'on' : 'off'}</Control>
         <span class="muted">{keyboard.transposed ? 'a row per octave' : 'a column per octave'}</span></div>
       <div class="row"><span>box size</span>
-        <NumberBox label="box size" value={keyboard.keySize} min={KEY_SIZE.min} max={KEY_SIZE.max} step={KEY_SIZE.step} width="5ch" format={(value) => `× ${value.toFixed(1)}`}
+        <NumberBox label="box size" value={keyboard.keySize} min={KEY_SIZE.min} max={KEY_SIZE.max} step={KEY_SIZE.step} width="5ch" format={(value) => `× ${value.toFixed(1)}`} parse={(text) => parse_number(text.replace(/^\s*[×x*]\s*/i, ''))}
           onchange={(value) => setKeyboard({ keySize: Math.round(value * 10) / 10 })} />
         <span class="muted">key label size; keys fill the space inside the margins</span>
       </div>
