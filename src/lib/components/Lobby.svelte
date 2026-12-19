@@ -7,6 +7,8 @@
   import ListEditor from './ListEditor.svelte';
   import Profile from './Profile.svelte';
   import Account from './Account.svelte';
+  import RoleHelp from './RoleHelp.svelte';
+  import { DEFAULT_ROLE_LIST, MAX_ROLE_LIST, ROLES, ROLE_IDS, rolesFor, roleSummary, type RoleId } from '../game/werewolf';
   import { accountsEnabled, account } from '../account.svelte';
   import { PLAYLISTS, playlistOf } from '../game/songs';
   import { isTurnGame } from '../game/lists';
@@ -42,6 +44,11 @@
   /** The turn modes: guess the word, guess the song. */
   const words = $derived(!!settings && isTurnGame(settings));
   const songs = $derived(settings?.type === 'songs');
+  const wolf = $derived(settings?.type === 'werewolf');
+  const roleList = $derived<RoleId[]>(settings?.wolfRoles ?? DEFAULT_ROLE_LIST);
+  const inPlay = $derived(rolesFor(roleList, shared?.players.length ?? 0));
+  const setRoles = (list: RoleId[]) => session.updateSettings({ wolfRoles: list.slice(0, MAX_ROLE_LIST) });
+  const roleItems = (on_pick: (role: RoleId) => void, current?: RoleId) => ROLE_IDS.map((id) => ({ id, label: `${ROLES[id].icon} ${ROLES[id].label}${id === current ? ' ✓' : ''}`, on_select: () => on_pick(id) }));
   const preset = $derived(settings ? presetOf(settings) : undefined);
   const typeLabel = $derived(preset?.label ?? 'custom');
   const test = $derived(!!settings?.test);
@@ -165,7 +172,7 @@
         {#if suggested}<span class="muted" role="status">suggested {suggested} to the host.</span>{/if}
         <span class="muted">{preset?.about ?? 'a mix of the modifiers below.'}</span>
       </div>
-      {#if !test}
+      {#if !test && !wolf}
       <div class="row">
         <span class="stream-label">rounds</span>
         {#if host}
@@ -177,7 +184,45 @@
         {:else}<span class="muted">= {rounds} {rounds === 1 ? 'round' : 'rounds'} now ({patternLabel(settings)}{seatTotal !== shared.players.length ? `, ${seatTotal} ${seatTotal === 1 ? 'team' : 'teams'}` : ''})</span>{/if}
       </div>
       {/if}
-      {#if words}
+      {#if wolf}
+        <div class="row">
+          <span class="stream-label">night</span>
+          {#if host}<NumberBox value={settings.nightSeconds} min={10} max={300} step={5} width="5ch" label="night seconds" format={seconds} onchange={(value) => session.updateSettings({ nightSeconds: value })} />
+          {:else}<strong>{seconds(settings.nightSeconds)}</strong>{/if}
+          <span class="stream-label">day (talk & vote)</span>
+          {#if host}<NumberBox value={settings.daySeconds} min={20} max={900} step={10} width="5ch" label="day seconds" format={seconds} onchange={(value) => session.updateSettings({ daySeconds: value })} />
+          {:else}<strong>{seconds(settings.daySeconds)}</strong>{/if}
+        </div>
+        <div class="row">
+          <span class="stream-label">in play now</span>
+          <strong>{roleSummary(inPlay) || 'nobody yet'}</strong>
+          {#if !inPlay.includes('werewolf')}<span class="notice">no werewolf yet: the village wins at once.</span>{/if}
+        </div>
+        <div class="row roles-legend">
+          <span class="stream-label">roles</span>
+          {#each ROLE_IDS as id (id)}<span class="pair"><span aria-hidden="true">{ROLES[id].icon}</span>{ROLES[id].label}<RoleHelp role={id} /></span>{/each}
+        </div>
+        <h3>role list</h3>
+        <p class="muted">each player who joins adds the next role on the list; players past the end are villagers. roles are dealt at random when the game starts.</p>
+        <ol class="role-list">
+          {#each roleList as role, index (index)}
+            <li class:active={index < shared.players.length}>
+              <span class="slot-no muted" title={`added when player ${index + 1} joins`}>{index + 1}</span>
+              {#if host}
+                <SubKeyframe label={`${ROLES[role].icon} ${ROLES[role].label}`} items={roleItems((next) => setRoles(roleList.map((item, i) => i === index ? next : item)), role)} />
+              {:else}<strong><span aria-hidden="true">{ROLES[role].icon}</span> {ROLES[role].label}</strong>{/if}
+              <RoleHelp {role} />
+              {#if host}<Control onclick={() => setRoles(roleList.filter((_, i) => i !== index))} aria-label={`remove role ${index + 1}`} title="remove"><span aria-hidden="true">✕</span></Control>{/if}
+            </li>
+          {/each}
+        </ol>
+        {#if host}
+          <div class="row">
+            {#if roleList.length < MAX_ROLE_LIST}<SubKeyframe label="add role" items={roleItems((next) => setRoles([...roleList, next]))} />{/if}
+            <Control onclick={() => setRoles([...DEFAULT_ROLE_LIST])}>reset role list</Control>
+          </div>
+        {/if}
+      {:else if words}
         {#if songs}
         <div class="row">
           <span class="stream-label">playlist</span>
@@ -305,7 +350,7 @@
       </div>
       {/if}
       {/if}
-      {#if !songs}
+      {#if !songs && !wolf}
       <div class="row">
         <span class="stream-label">canvas</span>
         {#if host}
@@ -377,5 +422,11 @@
   /* Keyflow wraps a button's shortcut and label when tight; keep the ? beside its shortcut. */
   :global(.help .button) { flex-wrap: nowrap; }
   .help-mark { display: inline-grid; place-items: center; width: 1.3em; height: 1.3em; border-radius: 50%; border: 2px solid currentColor; font-weight: 800; font-size: .85em; line-height: 1; }
+  .role-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--min-box) * 8.5), 1fr)); gap: 2px calc(var(--min-box) / 4); }
+  .role-list li { display: flex; align-items: center; gap: .5ch; padding: 0 6px; border-radius: 10px; opacity: .6; }
+  .role-list li.active { opacity: 1; background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  .role-list li :global(button) { white-space: nowrap; }
+  .slot-no { min-width: 2.5ch; text-align: right; font-variant-numeric: tabular-nums; }
+  .roles-legend { gap: calc(var(--min-box) / 6) calc(var(--min-box) / 2); }
   @keyframes pop { from { transform: scale(.7); opacity: 0; } }
 </style>

@@ -3,8 +3,9 @@
 import type { Language, WordTag } from './words';
 import type { PlaylistId } from './songs';
 import type { ListSource } from './lists';
+import { DEFAULT_ROLE_LIST, type RoleId, type Team } from './werewolf';
 
-export type GameType = 'sequential' | 'words' | 'songs';
+export type GameType = 'sequential' | 'words' | 'songs' | 'werewolf';
 
 /** Which kind each chain round is: text and sketch in turn, sketches after the first round, or text only. */
 export type Pattern = 'alternate' | 'sketches' | 'texts';
@@ -68,6 +69,11 @@ export interface Settings {
   privateLobby: boolean;
   /** Brush slots on every player's drawing toolbar, each its own color, type, size and opacity. */
   brushSlots: number;
+  /** Werewolf: entry i is the role added when the (i + 1)th player joins; players past the end are villagers. */
+  wolfRoles: RoleId[];
+  /** Werewolf: how long each night (abilities) and each day (talk and vote) lasts. */
+  nightSeconds: number;
+  daySeconds: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -77,7 +83,8 @@ export const DEFAULT_SETTINGS: Settings = {
   wordChoices: 3, chooseSeconds: 15, drawSeconds: 80, showLength: true, revealSlope: 0, wordTags: ['noun', 'verb', 'adj'], language: 'en',
   playlist: 'classical', listSource: 'bank', customWords: [], customSongs: [],
   pattern: 'alternate', firstKind: 'text', peekSeconds: 0, blind: false, addOn: 'off', animation: false, frameMs: 250,
-  bookend: false, icebreaker: false, teamSize: 1, speed: 'steady', test: false, privateLobby: false, brushSlots: 4
+  bookend: false, icebreaker: false, teamSize: 1, speed: 'steady', test: false, privateLobby: false, brushSlots: 4,
+  wolfRoles: [...DEFAULT_ROLE_LIST], nightSeconds: 45, daySeconds: 150
 };
 
 /** Modifier values every preset starts from. */
@@ -100,7 +107,8 @@ export const PRESETS: Preset[] = [
   { id: 'tagteam', label: 'tag team', about: 'pairs share one live canvas and one place in the chain.', patch: { ...PLAIN, teamSize: 2 } },
   { id: 'test', label: 'test', about: 'free drawing with no timer, until the host exits. good for trying the tools.', patch: { ...PLAIN, firstKind: 'sketch', rounds: 1, perPlayer: false, speed: 'host', test: true } },
   { id: 'words', label: 'guess the word', about: 'one player draws a secret word while everyone else guesses in chat.', patch: { type: 'words' } },
-  { id: 'songs', label: 'guess the song', about: 'one player plays a secret song on a keyboard while everyone else listens and guesses in chat.', patch: { type: 'songs' } }
+  { id: 'songs', label: 'guess the song', about: 'one player plays a secret song on a keyboard while everyone else listens and guesses in chat.', patch: { type: 'songs' } },
+  { id: 'werewolf', label: 'werewolf', about: 'social deduction: secret roles act at night, then the village talks and votes someone out by day. find the werewolves before they outnumber you.', patch: { type: 'werewolf' } }
 ];
 
 /** The preset the settings match, if any. */
@@ -153,7 +161,46 @@ export type Phase =
   | { name: 'choose'; turn: number; total: number; artist: string; deadline: number }
   | { name: 'draw'; turn: number; total: number; artist: string; start: number; deadline: number; hint: Hint }
   | { name: 'turnEnd'; turn: number; total: number; artist: string; word: string; deadline: number }
-  | { name: 'standings' };
+  | { name: 'standings' }
+  /** Werewolf: abilities at night, news at dawn, talk and vote by day, the vote's verdict, a dying hunter's shot. */
+  | { name: 'night'; night: number; deadline: number }
+  /** `died`: who died just now, so a hunter gets their shot. */
+  | { name: 'dawn'; night: number; deadline: number; died?: string }
+  | { name: 'day'; day: number; deadline: number }
+  | { name: 'verdict'; day: number; deadline: number; died?: string }
+  /** `next`: what follows the shot. */
+  | { name: 'hunt'; hunter: string; next: 'day' | 'night'; round: number; deadline: number }
+  | { name: 'wolfEnd'; winner: Team };
+
+/** Werewolf: what everyone knows. Roles stay with the host and each player's own screen until a player dies. */
+export interface WolfPublic {
+  /** Dead players, in the order they died. */
+  dead: string[];
+  /** Roles of the dead (and of everyone once the game ends). */
+  revealed: Record<string, RoleId>;
+  /** Day votes: voter → target. */
+  votes: Record<string, string>;
+  /** Public notes: target → author → text. */
+  notes: Record<string, Record<string, string>>;
+  /** The latest announcement (who died, the vote's result). */
+  news: string[];
+}
+
+/** What one werewolf player knows about themself. */
+export interface WolfSelf {
+  role: RoleId;
+  /** Werewolves: the other werewolves. */
+  allies: string[];
+  /** This night's pick. */
+  pick?: string;
+  night?: number;
+  /** Werewolves: every wolf's pick tonight. */
+  wolfPicks: Record<string, string>;
+  /** Seer: what each look showed (target → is a werewolf). */
+  seen: Record<string, boolean>;
+  /** Priest: last night's blessing, which can't be repeated. */
+  lastBlessed?: string;
+}
 
 /** What guessers know of the word: its length (when shown) and the revealed characters by position. */
 export interface Hint { length?: number; shown: [number, string][] }
@@ -164,7 +211,7 @@ export interface ChatLine {
   from: string;
   name: string;
   text: string;
-  kind: 'chat' | 'correct' | 'close' | 'system';
+  kind: 'chat' | 'correct' | 'close' | 'system' | 'wolf' | 'ghost';
   inner?: boolean;
 }
 
@@ -195,10 +242,12 @@ export interface Shared {
   /** Guess the word: total points, and who guessed this turn (id → points earned). */
   scores?: Record<string, number>;
   guessed?: Record<string, number>;
+  wolf?: WolfPublic;
 }
 
 export type PeerMessage =
-  | { t: 'hello'; name: string; avatar?: string }
+  /** `wolf`: in a werewolf game, what this player knows of their role, so a new host can carry on. */
+  | { t: 'hello'; name: string; avatar?: string; wolf?: { role: RoleId; pick?: string; night?: number; lastBlessed?: string } }
   | { t: 'profile'; name: string; avatar?: string }
   | { t: 'submit'; round: number; entry: Entry }
   | { t: 'vote'; category: VoteCategory; key: string }
@@ -212,7 +261,13 @@ export type PeerMessage =
   /** Tag team: changed canvas tiles, for teammates. */
   | { t: 'tiles'; round: number; data: string }
   /** A player who isn't the host suggests a game type (a preset id) in the lobby. */
-  | { t: 'suggest'; preset: string };
+  | { t: 'suggest'; preset: string }
+  /** Werewolf: a night pick, a day vote ('' takes it back), a hunter's shot, a public note ('' removes it), a chat line. */
+  | { t: 'act'; night: number; target: string }
+  | { t: 'dayVote'; day: number; target: string }
+  | { t: 'shoot'; target: string }
+  | { t: 'annotate'; target: string; text: string }
+  | { t: 'say'; text: string };
 
 export type HostMessage =
   /** `now` is the host's clock at send time; peers use it to convert deadlines to their own clock. */
@@ -230,7 +285,12 @@ export type HostMessage =
   | { t: 'chat'; line: ChatLine }
   /** Adds drawings to the gallery; `reset` starts a new game's gallery (and chat). */
   | { t: 'gallery'; drawings: Drawing[]; reset?: boolean }
-  | { t: 'tiles'; round: number; from: string; data: string };
+  | { t: 'tiles'; round: number; from: string; data: string }
+  /** Werewolf, to one player: their role (and fellow wolves), the wolves' picks, a look the seer took. */
+  | { t: 'role'; role: RoleId; allies: string[]; lastBlessed?: string }
+  | { t: 'wolfPicks'; night: number; picks: Record<string, string> }
+  | { t: 'picked'; night: number; target: string }
+  | { t: 'seen'; target: string; wolf: boolean };
 
 export const entryKey = (stream: number, round: number) => `${stream}:${round}`;
 export const parseKey = (key: string) => key.split(':').map(Number) as [number, number];

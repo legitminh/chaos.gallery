@@ -5,6 +5,7 @@
  */
 import { roundKind, seatFor, teamsOf, totalRounds } from './rules';
 import type { Settings } from './types';
+import { ROLES, rolesFor, roleSummary } from './werewolf';
 
 export interface Stroke { d: string; color: number; fresh?: boolean }
 export type Content =
@@ -13,7 +14,7 @@ export type Content =
   | { type: 'empty' };
 export interface Card { stream: number; seat: number; content: Content; peek?: Content; home?: boolean }
 export interface Step {
-  phase: 'work' | 'pass' | 'reveal' | 'vote' | 'pick' | 'guess' | 'standings';
+  phase: 'work' | 'pass' | 'reveal' | 'vote' | 'pick' | 'guess' | 'standings' | 'wolf';
   caption: string;
   cards: Card[];
   /** The round's length as a share of the longest (speed curves); undefined: no timer. */
@@ -23,6 +24,8 @@ export interface Step {
   frames?: Content[];
   /** Guess the word. */
   artist?: number; words?: string[]; picked?: number; chat?: { seat: number; text: string; correct?: boolean }[];
+  /** Werewolf: night or day, a mark over each seat, and who is out. */
+  night?: boolean; marks?: string[]; dead?: number[];
 }
 export interface Guide { seats: number[][]; steps: Step[] }
 
@@ -59,6 +62,7 @@ function timerShare(settings: Settings, round: number, total: number) {
 
 export function buildGuide(settings: Settings): Guide {
   if (settings.type === 'words' || settings.type === 'songs') return wordsGuide(settings);
+  if (settings.type === 'werewolf') return wolfGuide();
   const players = ACTORS.slice(0, settings.teamSize === 1 ? 3 : settings.teamSize === 0 ? 3 : Math.min(6, Math.max(2, settings.teamSize) * 2)).map((_, i) => i);
   const seats = teamsOf(players.map(String), settings.teamSize).map((team) => team.map(Number));
   const n = seats.length;
@@ -173,10 +177,28 @@ function wordsGuide(settings: Settings): Guide {
   return { seats, steps };
 }
 
+function wolfGuide(): Guide {
+  // ana: werewolf, bo: seer, cy: priest, di: villager, ed: hunter.
+  const seats = [[0], [1], [2], [3], [4]];
+  const steps: Step[] = [
+    { phase: 'wolf', night: true, caption: 'night: everyone sleeps. only now does each player see their own role, and every power is used at the same time.', cards: [], marks: ['🐺', '🔮', '✝️', '', ''] },
+    { phase: 'wolf', night: true, caption: 'ana the werewolf picks di to kill, bo the seer looks at ana (a werewolf!), and cy the priest blesses bo.', cards: [], marks: ['🐺→di', '🔮→ana', '✝️→bo', '', ''] },
+    { phase: 'wolf', caption: 'dawn: di was killed, and was a villager. the dead show their roles.', cards: [], dead: [3], marks: ['', '', '', '🧑‍🌾', ''] },
+    { phase: 'wolf', caption: 'day: the living chat, @mention each other, take notes on players, and vote. votes can change until the day ends.', cards: [], dead: [3], marks: ['', '🗳 ana', '🗳 ana', '', '🗳 bo'] },
+    { phase: 'wolf', caption: 'the most-voted player is out (a tie saves everyone). ana is voted out: a werewolf. the village wins once every werewolf is dead.', cards: [], dead: [3, 0], marks: ['🐺', '', '', '🧑‍🌾', ''] }
+  ];
+  return { seats, steps };
+}
+
 /** The settings in plain words, for the guide page. */
 export function describe(settings: Settings): string[] {
   if (settings.type === 'words') return [`${settings.wordChoices} word choices, ${settings.drawSeconds} s to draw.`, settings.showLength ? 'guessers see how many letters the word has.' : 'the word length stays hidden.'];
   if (settings.type === 'songs') return [`${settings.wordChoices} song choices, ${settings.drawSeconds} s to play.`, 'the artist plays a grid keyboard (keys 0–b, a column per octave); listeners only set their volume.', 'titles are guessed without special characters; case and accents don’t matter.', settings.showLength ? 'guessers see how many letters the title has.' : 'the title length stays hidden.'];
+  if (settings.type === 'werewolf') {
+    const roles = rolesFor(settings.wolfRoles, 8);
+    return [`nights last ${settings.nightSeconds} s, days (talk and vote) ${settings.daySeconds} s.`, `with 8 players: ${roleSummary(roles)}. the host's role list decides who is in play as players join.`,
+      ...Object.values(ROLES).map((role) => `${role.icon} ${role.label}: ${role.about}`)];
+  }
   const notes: string[] = [];
   const pattern = settings.pattern === 'texts' ? 'every round is writing.' : settings.pattern === 'sketches' ? `${settings.firstKind === 'text' ? 'a written prompt, then' : 'every round is'} drawing.` : `rounds take turns: ${settings.firstKind === 'text' ? 'write, draw, write…' : 'draw, write, draw…'}`;
   notes.push(pattern);
