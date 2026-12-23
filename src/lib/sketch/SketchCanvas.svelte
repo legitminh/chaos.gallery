@@ -5,9 +5,9 @@
    */
   import { onMount, untrack, type Snippet } from 'svelte';
   import { get_input_frame, active_input_frame, min_box, HorizontalSlider, NumberBox, parse_number, HoldLayer, StaticButton } from '@legitminh/keyflow';
-  import { CanvasRenderer, InputController, ViewTransform, fromPointerEvents, growQuad, quadAngle, rectQuad, translateQuad, turnQuad, moveCorner, moveEdge, edgeMidpoint,
+  import { CanvasRenderer, InputController, ViewTransform, fromPointerEvents, growQuad, nudgeQuad, quadAngle, rectQuad, translateQuad, turnQuad, moveCorner, moveEdge, edgeMidpoint,
     sanitizeBrush, KRITA_BASIC_PACK, type Brush, type VisualEditor, type Rect, type Quad } from 'visual.editor';
-  import { EyedropperIcon, ReferenceIcon, ReferenceTool as SharedReferenceTool, ToolPane, TransformTools, type ToolPaneController } from 'visual.editor/keyflow';
+  import { EyedropperIcon, ReferenceIcon, ReferenceTool as SharedReferenceTool, SnapKey, ToolPane, TransformTools, type ToolPaneController } from 'visual.editor/keyflow';
   import Control from './Control.svelte';
   import ToolIcon from './ToolIcon.svelte';
   import ColorPalette from './ColorPalette.svelte';
@@ -287,6 +287,10 @@
     else editor.setState({ tool: next });
     syncInputOptions();
   }
+  /** The transform tool snaps; ⌘ or Ctrl tapped alone switches that, and held gives the opposite. */
+  let snapping = $state<boolean>(true), inverted = $state<boolean>(false);
+  const snaps = $derived(snapping !== inverted), snapKey = new SnapKey({ hold: (held) => { inverted = held; }, toggle: () => { if (transformTool) snapping = !snapping; } });
+  onMount(() => snapKey.watch());
   /** Everything the transform toolbar does is worked out from the quad, so the angle also follows its handles. */
   const angle = $derived(read(selectionVersion, viewVersion, revision, editor.transform ? quadAngle(editor.transform.quad) : 0));
   function reshape(change: (quad: Quad, from: Rect) => Quad) {
@@ -499,7 +503,7 @@
 {/snippet}
 
 <!-- Keyflow takes the keys, so the browser does not act on them too. The sheet shows only while the modifier is held. -->
-<HoldLayer keys="mod">
+<HoldLayer keys="mod" on_pressed_down={() => snapKey.down()} on_pressed_up={(event) => snapKey.up(event.cancelled)}>
   {#snippet children(held)}
     <section class="sheet" class:held aria-label="shortcuts" aria-hidden={!held}>
       <StaticButton keys="z" on_close={undo}>undo</StaticButton>
@@ -511,7 +515,8 @@
   <div class="drawing-bar">
     <div class="drawing-tools" role="group" aria-label={transformTool ? 'transform tools' : 'drawing toolbar'}>
       {#if transformTool}
-      <TransformTools {angle} onturn={(to) => reshape((quad) => turnQuad(quad, to))} onsize={(axis, up) => reshape((quad, from) => growQuad(from, quad, axis, up))}
+      <TransformTools {angle} onturn={(to) => reshape((quad) => turnQuad(quad, to))} onsize={(axis, steps) => reshape((quad, from) => growQuad(from, quad, axis, steps, snaps))}
+        onmove={(right, down) => reshape((quad) => nudgeQuad(quad, right, down, snaps))} snap={snaps} onsnap={() => { snapping = !snapping; }}
         onreset={() => reshape((_quad, from) => rectQuad(from))}
         onexit={() => { finishTransform(); syncInputOptions(); }}>{@render steady?.()}</TransformTools>
       {:else}
