@@ -4,10 +4,10 @@
    * layer, with the round timer and a leave (Esc) control on the tool stream.
    */
   import { onMount, untrack, type Snippet } from 'svelte';
-  import { get_input_frame, active_input_frame, min_box, SubKeyframe, HorizontalSlider, NumberBox, parse_number, resize_pause, type SubKeyframeController } from '@legitminh/keyflow';
+  import { get_input_frame, active_input_frame, min_box, HorizontalSlider, NumberBox, parse_number, resize_pause } from '@legitminh/keyflow';
   import { CanvasRenderer, InputController, ViewTransform, fromPointerEvents, rotateQuad, scaleQuad, translateQuad, moveCorner, moveEdge, edgeMidpoint, quadCenter,
     sanitizeBrush, KRITA_BASIC_PACK, type Brush, type VisualEditor, type Rect, type Quad } from 'visual.editor';
-  import { EyedropperIcon, ReferenceIcon, ReferenceTool as SharedReferenceTool } from 'visual.editor/keyflow';
+  import { EyedropperIcon, ReferenceIcon, ReferenceTool as SharedReferenceTool, ToolPane, type ToolPaneController } from 'visual.editor/keyflow';
   import Control from './Control.svelte';
   import ToolIcon from './ToolIcon.svelte';
   import ColorPalette from './ColorPalette.svelte';
@@ -37,7 +37,7 @@
   let renderer: CanvasRenderer | undefined;
   let canvas = $state<HTMLCanvasElement>(), viewport = $state<HTMLDivElement>();
   let referenceTool = $state<{ toggle(): void }>(), referencesShown = $state<boolean>();
-  let brushMenu = $state<SubKeyframeController>(), eraserMenu = $state<SubKeyframeController>(), viewMenu = $state<SubKeyframeController>();
+  let brushMenu = $state<ToolPaneController>(), eraserMenu = $state<ToolPaneController>(), viewMenu = $state<ToolPaneController>();
 
   const read = <T,>(...args: [...unknown[], T]): T => args[args.length - 1] as T;
   let revision = $state(0), stateVersion = $state(0), selectionVersion = $state(0), viewVersion = $state(0);
@@ -546,7 +546,7 @@
       <span class="visually-hidden" role="status">{notice}</span>
     </div>
 
-    <SubKeyframe presentation="inline" label="view" showTrigger={false} enterTrigger={null} bind:this={viewMenu} class="drawing-menu">
+    <ToolPane label="view" bind:this={viewMenu}>
       {#snippet children()}
         <div class="tool-stream">
           <Control onclick={() => zoomBy(1 / 1.25)}>zoom out</Control>
@@ -556,13 +556,13 @@
           <span class="stream-label">{editor.width} × {editor.height} px · {zoomText}</span>
         </div>
       {/snippet}
-    </SubKeyframe>
-    <SubKeyframe presentation="inline" label="brush settings" showTrigger={false} enterTrigger={null} bind:this={brushMenu} class="drawing-menu" closeOnOutside={false}>
+    </ToolPane>
+    <ToolPane persistent label="brush settings" bind:this={brushMenu}>
       {#snippet children()}{@render brushPanel('brush')}{/snippet}
-    </SubKeyframe>
-    <SubKeyframe presentation="inline" label="eraser settings" showTrigger={false} enterTrigger={null} bind:this={eraserMenu} class="drawing-menu" closeOnOutside={false}>
+    </ToolPane>
+    <ToolPane persistent label="eraser settings" bind:this={eraserMenu}>
       {#snippet children()}{@render brushPanel('eraser')}{/snippet}
-    </SubKeyframe>
+    </ToolPane>
   </div>
 
   <div class="raster-viewport" class:locked bind:this={viewport} role="img" aria-label="sketch canvas" tabindex="-1"
