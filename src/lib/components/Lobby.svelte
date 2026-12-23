@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { HorizontalSlider, LineTextBox, NumberBox, SubKeyframe, parse_number, resize_pause } from '@legitminh/keyflow';
+  import { ExitButton, HorizontalSlider, LineTextBox, NumberBox, SubKeyframe, parse_number, resize_pause } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
   import Avatar from './Avatar.svelte';
   import Overlay from './Overlay.svelte';
@@ -100,7 +100,7 @@
 
 <div class="page">
   {#if session.status !== 'joined'}
-    <div class="toolbar"><Control keys="esc" onclick={back}>back</Control><h1>play</h1><span class="spacer"></span><Control onclick={() => editing = true}>{profileLabel}</Control></div>
+    <div class="toolbar"><ExitButton on_close={back} /><h1>play</h1><span class="spacer"></span><Control onclick={() => editing = true}>{profileLabel}</Control></div>
     {#if session.status === 'connecting'}
       <p aria-live="polite">connecting…</p>
       <Control onclick={() => session.leave()}>cancel</Control>
@@ -355,7 +355,7 @@
   <h2>profile</h2>
   <Profile />
   {#if accountsEnabled}<Account />{/if}
-  <div class="row"><Control keys="esc" onclick={() => editing = false}>done</Control></div>
+  <div class="row"><ExitButton label="done" on_close={() => editing = false} /></div>
 </Overlay>
 
 <Overlay bind:open={asking} label="join with code">
@@ -366,7 +366,7 @@
   {#if codeError}<p class="notice" role="alert">{codeError}</p>{/if}
   <div class="row">
     <Control onclick={joinWithCode}>join</Control>
-    <Control keys="esc" onclick={() => asking = false}>cancel</Control>
+    <ExitButton label="cancel" on_close={() => asking = false} />
   </div>
 </Overlay>
 

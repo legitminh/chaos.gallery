@@ -155,7 +155,9 @@
     </div>
     {#if editor}
       <SketchCanvas bind:this={canvas} {editor} locked={!editing} slots={settings.brushSlots}>
-        {#snippet leading()}{@render leave()}{@render timer()}{/snippet}
+        {#snippet leading()}{@render leave()}{/snippet}
+        <!-- The timer stays in view while transforming. -->
+        {#snippet steady()}{@render timer()}{/snippet}
         {#snippet trailing()}
           {#if !settings.test}
             {#if editing}<Control onclick={submit}>done</Control>{:else}<Control onclick={() => editing = true}>edit</Control>{/if}

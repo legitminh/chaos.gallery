@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ExitButton } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
   import Overlay from './Overlay.svelte';
   import { ROLES, type RoleId } from '../game/werewolf';
@@ -15,7 +16,7 @@
   <h2><span aria-hidden="true">{info.icon}</span> {info.label}</h2>
   <p class="team">team: <strong>{info.team === 'wolves' ? 'werewolves' : 'village'}</strong></p>
   <p>{info.about}</p>
-  <div class="row"><Control keys="esc" onclick={() => open = false}>got it</Control></div>
+  <div class="row"><ExitButton on_close={() => open = false} /></div>
 </Overlay>
 
 <style>

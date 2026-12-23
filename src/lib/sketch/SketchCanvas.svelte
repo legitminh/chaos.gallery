@@ -4,10 +4,10 @@
    * layer, with the round timer and a leave (Esc) control on the tool stream.
    */
   import { onMount, untrack, type Snippet } from 'svelte';
-  import { get_input_frame, active_input_frame, min_box, HorizontalSlider, NumberBox, parse_number, resize_pause } from '@legitminh/keyflow';
-  import { CanvasRenderer, InputController, ViewTransform, fromPointerEvents, rotateQuad, scaleQuad, translateQuad, moveCorner, moveEdge, edgeMidpoint, quadCenter,
+  import { get_input_frame, active_input_frame, min_box, HorizontalSlider, NumberBox, parse_number, HoldLayer, StaticButton } from '@legitminh/keyflow';
+  import { CanvasRenderer, InputController, ViewTransform, fromPointerEvents, growQuad, quadAngle, rectQuad, translateQuad, turnQuad, moveCorner, moveEdge, edgeMidpoint,
     sanitizeBrush, KRITA_BASIC_PACK, type Brush, type VisualEditor, type Rect, type Quad } from 'visual.editor';
-  import { EyedropperIcon, ReferenceIcon, ReferenceTool as SharedReferenceTool, ToolPane, type ToolPaneController } from 'visual.editor/keyflow';
+  import { EyedropperIcon, ReferenceIcon, ReferenceTool as SharedReferenceTool, ToolPane, TransformTools, type ToolPaneController } from 'visual.editor/keyflow';
   import Control from './Control.svelte';
   import ToolIcon from './ToolIcon.svelte';
   import ColorPalette from './ColorPalette.svelte';
@@ -18,14 +18,16 @@
   import { brushSlotCount, loadBrushSlots, saveBrushSlots, loadPalette, savePalette, loadRecentColors, saveRecentColors, type BrushSlot } from './brushSlots';
 
   type CanvasTool = 'brush' | 'eraser' | 'fill' | 'eyedropper' | 'lasso' | 'pan' | 'transform';
-  let { editor: initialEditor, locked = false, slots: slotSetting, leading, trailing }: {
+  let { editor: initialEditor, locked = false, slots: slotSetting, leading, steady, trailing }: {
     editor: VisualEditor;
     /** Brush slots on the toolbar (the host's setting; 1…8). */
     slots?: number;
     /** After submitting: the drawing is kept but can't change until "edit". */
     locked?: boolean;
-    /** Tool-stream items before and after the drawing tools (timer, leave, done). */
+    /** Tool-stream items before and after the drawing tools (leave, done). */
     leading?: Snippet; trailing?: Snippet;
+    /** What stays in view with every tool, also while transforming (the timer). */
+    steady?: Snippet;
   } = $props();
   /** The canvas is made for one drawing; a new drawing mounts a new canvas. */
   const editor = untrack(() => initialEditor);
@@ -208,7 +210,7 @@
   /** Commit any transform, cropping to the canvas (the drawing is sent as the canvas). */
   export function finishTransform() {
     if (editor.transform) editor.commitTransformSession(false);
-    if (transformTool) { transformTool = false; resetTransformSliders(); redraw(); }
+    if (transformTool) { transformTool = false; redraw(); }
   }
   /** Samples the drawing through 128px tiles, each flattened once while the eyedropper is held. */
   function tileSampler() {
@@ -269,10 +271,10 @@
     }
     const reselect = !wasPicking && !panTool && !transformTool && !fillTool && next === editor.state.tool;
     if (next === 'transform') {
-      if (transformTool) { finishTransform(); syncInputOptions(); return; }
+      if (transformTool) return;
       panTool = false;
       if (!editor.beginTransformSession(false)) { notice = 'the canvas is empty.'; return; }
-      fillTool = false; transformTool = true; resetTransformSliders(); notice = ''; redraw(); return;
+      fillTool = false; transformTool = true; notice = ''; redraw(); return;
     }
     finishTransform();
     if (next === 'pan') { panTool = !panTool; syncInputOptions(); return; }
@@ -285,25 +287,12 @@
     else editor.setState({ tool: next });
     syncInputOptions();
   }
-  let rotation = $state(0), lastRotation = 0, scaleStep = $state(0), lastScale = 0;
-  function resetTransformSliders() { rotation = 0; lastRotation = 0; scaleStep = 0; lastScale = 0; }
-  $effect(() => {
-    const value = rotation;
-    untrack(() => {
-      if (!editor.transform || value === lastRotation) { lastRotation = value; return; }
-      editor.setTransformQuad(rotateQuad(editor.transform.quad, (value - lastRotation) * Math.PI / 180, quadCenter(editor.transform.quad)));
-      lastRotation = value; redraw();
-    });
-  });
-  $effect(() => {
-    const value = scaleStep;
-    untrack(() => {
-      if (!editor.transform || value === lastScale) { lastScale = value; return; }
-      editor.setTransformQuad(scaleQuad(editor.transform.quad, 2 ** (value - lastScale)));
-      lastScale = value; redraw();
-    });
-  });
-  function settleScale() { setTimeout(() => { lastScale = 0; scaleStep = 0; }, 0); }
+  /** Everything the transform toolbar does is worked out from the quad, so the angle also follows its handles. */
+  const angle = $derived(read(selectionVersion, viewVersion, revision, editor.transform ? quadAngle(editor.transform.quad) : 0));
+  function reshape(change: (quad: Quad, from: Rect) => Quad) {
+    if (!editor.transform || gesture) return;
+    editor.setTransformQuad(change(editor.transform.quad, editor.transform.from)); redraw();
+  }
   /** Repaint after layers changed outside the editor's history (a teammate's strokes). */
   export function refresh() { renderer?.request(); }
   function zoomBy(factor: number) { userView = true; view.zoomAt(view.zoom * factor); redraw(); }
@@ -402,9 +391,9 @@
       const target = event.target;
       if (event.isComposing || event.altKey || (target instanceof HTMLElement && (target.isContentEditable || target.matches('input,textarea,select')))) return;
       const key = event.key.toLowerCase(), primary = event.ctrlKey || event.metaKey;
-      if (primary && ['b', 'z', 'y'].includes(key)) {
+      if (primary && key === 'b') {
         event.preventDefault(); event.stopImmediatePropagation(); if (event.repeat) return;
-        if (key === 'b') void chooseTool('brush'); else if (key === 'y' || event.shiftKey) redo(); else undo();
+        void chooseTool('brush');
       } else if ((key === 'delete' || key === 'backspace') && editor.selection) { event.preventDefault(); clearSelection(); }
       else if (key === ' ' && document.activeElement === viewport) { event.preventDefault(); space = true; syncInputOptions(); }
     };
@@ -509,11 +498,25 @@
   </div>
 {/snippet}
 
-<svelte:window onpointerup={() => { if (transformTool && scaleStep !== 0) settleScale(); }} />
+<!-- Keyflow takes the keys, so the browser does not act on them too. The sheet shows only while the modifier is held. -->
+<HoldLayer keys="mod">
+  {#snippet children(held)}
+    <section class="sheet" class:held aria-label="shortcuts" aria-hidden={!held}>
+      <StaticButton keys="z" on_close={undo}>undo</StaticButton>
+      <HoldLayer keys="shift"><StaticButton keys="z" on_close={redo}>redo</StaticButton></HoldLayer>
+    </section>
+  {/snippet}
+</HoldLayer>
 <div class="sketch">
   <div class="drawing-bar">
-    <div class="drawing-tools" role="group" aria-label="drawing toolbar">
+    <div class="drawing-tools" role="group" aria-label={transformTool ? 'transform tools' : 'drawing toolbar'}>
+      {#if transformTool}
+      <TransformTools {angle} onturn={(to) => reshape((quad) => turnQuad(quad, to))} onsize={(axis, up) => reshape((quad, from) => growQuad(from, quad, axis, up))}
+        onreset={() => reshape((_quad, from) => rectQuad(from))}
+        onexit={() => { finishTransform(); syncInputOptions(); }}>{@render steady?.()}</TransformTools>
+      {:else}
       {@render leading?.()}
+      {@render steady?.()}
       {#each slots.slice(0, slotCount) as slot, index (index)}
         {@const slotColor = paletteColors[slot.palette ?? index] ?? slot.color}
         <Control glide onclick={() => chooseSlot(index)} aria-pressed={tool === 'brush' && activeSlot === index} aria-label={slotCount > 1 ? `brush ${index + 1}` : 'brush'}
@@ -529,19 +532,14 @@
         title="reference images · show or hide"><ReferenceIcon /></Control>
       <Control onclick={() => { void chooseTool('lasso'); }} aria-pressed={tool === 'lasso'} aria-label="lasso"><ToolIcon name="lasso" /></Control>
       <Control onclick={() => { void chooseTool('transform'); }} aria-pressed={tool === 'transform'} aria-label="transform"><ToolIcon name="transform" /></Control>
-      <!-- Never disabled: a control that gains or loses its shortcut would shift every shortcut after it. -->
-      <span class:unavailable={!canUndo || locked}><Control onclick={undo} aria-label="undo" title="undo (Ctrl+Z)"><ToolIcon name="undo" /></Control></span>
-      <span class:unavailable={!canRedo || locked}><Control onclick={redo} aria-label="redo" title="redo (Ctrl+Shift+Z)"><ToolIcon name="redo" /></Control></span>
+      <Control bare onclick={undo} disabled={!canUndo || locked} aria-label="undo"><ToolIcon name="undo" /></Control>
+      <Control bare onclick={redo} disabled={!canRedo || locked} aria-label="redo"><ToolIcon name="redo" /></Control>
       <Control onclick={() => { void viewMenu?.enter(); }} aria-label="view" title="zoom and pan"><ToolIcon name="settings" /></Control>
       {@render trailing?.()}
       <!-- Contextual controls come last so they never move the shortcuts of the permanent tools. -->
-      {#if transformTool}
-        <span class="transform-slider"><span class="stream-label" use:resize_pause>rotate {rotation}°</span><HorizontalSlider glide terminal bind:value={rotation} min={-180} max={180} step={1} speed={90} label="rotate" /></span>
-        <span class="transform-slider" role="presentation" onpointerup={settleScale} onkeyup={settleScale} onpointercancel={settleScale}>
-          <span class="stream-label" use:resize_pause>scale ×{(2 ** scaleStep).toFixed(2)}</span><HorizontalSlider glide terminal bind:value={scaleStep} min={-1} max={1} step={0.01} speed={1} label="scale" />
-        </span>
-      {:else if selection && !locked}
+      {#if selection && !locked}
         <Control onclick={clearSelection}>clear</Control><Control onclick={() => editor.deselect()}>deselect</Control>
+      {/if}
       {/if}
       <span class="visually-hidden" role="status">{notice}</span>
     </div>
@@ -612,7 +610,8 @@
   .raster-viewport { position: relative; flex: 1 1 auto; min-height: 160px; overflow: hidden; touch-action: none; overscroll-behavior: contain;
     background: color-mix(in srgb, var(--primary) 8%, var(--background)); isolation: isolate; }
   .raster-viewport.locked { opacity: .6; }
-  .unavailable { opacity: .4; }
+  .sheet { position: fixed; z-index: 20; bottom: 40px; right: 10px; display: flex; flex-direction: column; padding: 8px 14px; border: 1px solid var(--tertiary); border-radius: 10px; background: var(--background); visibility: hidden; }
+  .sheet.held { visibility: visible; }
   /* Sampling: the eyedropper keeps showing the picked color at full strength, and ignores the pointer. */
   .drawing-tools :global(.eyedropper-control.sampling) { pointer-events: none; }
   .drawing-tools :global(.eyedropper-control.sampling svg) { transform: scale(1.2); }

@@ -132,7 +132,8 @@
       {@render tickerBar()}
     </div>
     <SketchCanvas {editor} slots={shared.settings.brushSlots}>
-      {#snippet leading()}{@render leave()}{@render timer()}{/snippet}
+      {#snippet leading()}{@render leave()}{/snippet}
+      {#snippet steady()}{@render timer()}{/snippet}
       {#snippet trailing()}{@render guessedStatus()}{@render turnLabel()}{/snippet}
     </SketchCanvas>
   </div>

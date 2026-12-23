@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ExitButton } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
   import Overlay from './Overlay.svelte';
   import RoleHelp from './RoleHelp.svelte';
@@ -13,7 +14,7 @@
 </script>
 
 <Overlay bind:open {label} wide>
-  <div class="toolbar"><Control keys="esc" onclick={() => open = false}>back</Control><h2>{label}</h2></div>
+  <div class="toolbar"><ExitButton on_close={() => open = false} /><h2>{label}</h2></div>
   <ul class="inventory" aria-label="roles">
     {#each ROLE_IDS as id (id)}
       {@const role = ROLES[id]}
