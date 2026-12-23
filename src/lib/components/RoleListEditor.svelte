@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ExitButton } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
   import RoleInventory from './RoleInventory.svelte';
   import { DEFAULT_ROLE_LIST, MAX_ROLE_LIST, ROLES, type RoleId } from '../game/werewolf';
@@ -30,7 +31,7 @@
   <div class="row" role="toolbar" aria-label="role list tools">
     {#each TOOLS as name (name)}<Control onclick={() => toggle(name)} aria-pressed={tool === name}>{name}{tool === name ? ' ✓' : ''}</Control>{/each}
     <Control onclick={() => set([...DEFAULT_ROLE_LIST])}>reset</Control>
-    {#if tool}<Control keys="esc" onclick={() => tool = undefined}>done</Control>{/if}
+    {#if tool}<ExitButton label="done" on_close={() => tool = undefined} />{/if}
     <span class="muted" role="status">{hint ? `${hint} · ` : ''}{list.length} of {MAX_ROLE_LIST}</span>
   </div>
 {/if}

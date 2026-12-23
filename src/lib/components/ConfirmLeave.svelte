@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ExitButton } from '@legitminh/keyflow';
   import Overlay from './Overlay.svelte';
   import Control from '../sketch/Control.svelte';
   import { session } from '../game/session.svelte';
@@ -15,14 +16,14 @@
     <div class="row">
       <Control onclick={() => { open = false; session.backToLobby(); }}>return to lobby</Control>
       <Control onclick={() => { open = false; onconfirm(); }}>exit lobby</Control>
-      <Control keys="esc" onclick={() => open = false}>cancel</Control>
+      <ExitButton label="cancel" on_close={() => open = false} />
     </div>
   {:else}
     <h2>leave?</h2>
     <p>{message}</p>
     <div class="row">
       <Control onclick={() => { open = false; onconfirm(); }}>leave</Control>
-      <Control keys="esc" onclick={() => open = false}>cancel</Control>
+      <ExitButton label="cancel" on_close={() => open = false} />
     </div>
   {/if}
 </Overlay>

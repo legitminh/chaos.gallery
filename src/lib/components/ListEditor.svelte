@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { TextBox, SubKeyframe } from '@legitminh/keyflow';
+  import { ExitButton, TextBox, SubKeyframe } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
   import Overlay from './Overlay.svelte';
   import { session } from '../game/session.svelte';
@@ -66,7 +66,7 @@
     <Control onclick={() => file?.click()}>add from file</Control>
     <Control onclick={() => downloadList(parsed, `chaos-gallery-${noun}-custom`)}>export</Control>
     <Control onclick={() => { draft = ''; }}>clear</Control>
-    <Control keys="esc" onclick={() => editing = false}>cancel</Control>
+    <ExitButton label="cancel" on_close={() => editing = false} />
   </div>
 </Overlay>
 

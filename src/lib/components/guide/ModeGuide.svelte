@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ExitButton } from '@legitminh/keyflow';
   import { onDestroy } from 'svelte';
   import Control from '../../sketch/Control.svelte';
   import Overlay from '../Overlay.svelte';
@@ -42,7 +43,7 @@
 
 <Overlay bind:open label={`how ${title} works`} wide>
   <div class="toolbar">
-    <Control keys="esc" onclick={() => open = false}>back</Control>
+    <ExitButton on_close={() => open = false} />
     <h1>how <em>{title}</em> works</h1>
   </div>
   <p class="about">{about}</p>

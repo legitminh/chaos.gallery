@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { LineTextBox } from '@legitminh/keyflow';
+  import { ExitButton, LineTextBox } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
   import Avatar from './Avatar.svelte';
   import Timer from './Timer.svelte';
@@ -186,7 +186,7 @@
     <span class="stream-label">public note</span>
     <LineTextBox bind:value={publicText} label="public note" placeholder="everyone sees it" maxlength={MAX_NOTE} onexit={savePublic} />
   </div>
-  <div class="row"><Control keys="esc" onclick={() => { savePrivate(); savePublic(); menuOpen = false; }}>done</Control></div>
+  <div class="row"><ExitButton label="done" on_close={() => { savePrivate(); savePublic(); menuOpen = false; }} /></div>
 </Overlay>
 
 <ConfirmLeave bind:open={leaving} message="leave the game? you will count as dead from now on." onconfirm={() => session.leave()} />

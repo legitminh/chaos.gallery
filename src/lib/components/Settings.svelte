@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { fonts, KeypathToggle, keypath_visibility, lockstep_scrolling, min_box, set_text_font, set_theme_id, state_theme, themes, type ThemeId } from '@legitminh/keyflow';
+  import { ExitButton, fonts, KeypathToggle, keypath_visibility, lockstep_scrolling, min_box, set_text_font, set_theme_id, state_theme, themes, type ThemeId } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
   import { FONTS } from '../preferences';
 
@@ -10,7 +10,7 @@
 </script>
 
 <div class="page">
-  <div class="toolbar"><Control keys="esc" onclick={back}>back</Control><h1>settings</h1></div>
+  <div class="toolbar"><ExitButton on_close={back} /><h1>settings</h1></div>
 
   <h2>theme</h2>
   <div class="row">
