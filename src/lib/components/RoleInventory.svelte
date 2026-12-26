@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ExitButton } from '@legitminh/keyflow';
+  import { ExitButton, localized, say } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
   import Overlay from './Overlay.svelte';
   import RoleHelp from './RoleHelp.svelte';
@@ -11,18 +11,24 @@
    */
   let { open = $bindable(false), label, current, onpick }: { open?: boolean; label: string; current?: RoleId; onpick: (role: RoleId) => void } = $props();
   function pick(role: RoleId) { open = false; onpick(role); }
+  const t = $derived(localized({
+    en: { roles: 'roles', wolves: 'werewolves', village: 'village', acts: '{verb}s at night' },
+    vi: { roles: 'các vai', wolves: 'ma sói', village: 'dân làng', acts: '{verb} vào ban đêm' },
+    zh: { roles: '身份', wolves: '狼人', village: '村民', acts: '夜里{verb}' },
+    'zh-Hant': { roles: '身分', wolves: '狼人', village: '村民', acts: '夜裡{verb}' }
+  }));
 </script>
 
 <Overlay bind:open {label} wide>
   <div class="toolbar"><ExitButton on_close={() => open = false} /><h2>{label}</h2></div>
-  <ul class="inventory" aria-label="roles">
+  <ul class="inventory" aria-label={t.roles}>
     {#each ROLE_IDS as id (id)}
       {@const role = ROLES[id]}
       <li class:current={id === current}>
         <RoleHelp role={id} />
         <span class="choice">
-          <Control onclick={() => pick(id)} aria-pressed={id === current}><span aria-hidden="true">{role.icon}</span> {role.label}{id === current ? ' ✓' : ''}</Control>
-          <span class="muted team">{role.team === 'wolves' ? 'werewolves' : 'village'}{role.verb ? ` · ${role.verb}s at night` : ''}</span>
+          <Control onclick={() => pick(id)} aria-pressed={id === current}><span aria-hidden="true">{role.icon}</span> {say(role.label)}{id === current ? ' ✓' : ''}</Control>
+          <span class="muted team">{role.team === 'wolves' ? t.wolves : t.village}{role.verb ? ` · ${say(t.acts, { verb: say(role.verb) })}` : ''}</span>
         </span>
       </li>
     {/each}

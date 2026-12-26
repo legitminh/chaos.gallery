@@ -1,18 +1,26 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { localized, say } from '@legitminh/keyflow';
   import Avatar from './Avatar.svelte';
   import { session } from '../game/session.svelte';
   import type { Entry } from '../game/types';
+  import { questionText } from '../game/questions';
 
   /** A stream as a chat: each step is a message from its author. New messages scroll into view. */
   let { entries, autoscroll = true }: { entries: Entry[]; autoscroll?: boolean } = $props();
   let list = $state<HTMLOListElement>();
+  const t = $derived(localized({
+    en: { drewNext: 'drew next', drew: 'drew', answered: 'answered', wrote: 'wrote', continued: 'continued', guessed: 'guessed', you: ' (you)', nothing: '(nothing)', sketchBy: 'sketch by {name}' },
+    vi: { drewNext: 'vẽ tiếp', drew: 'đã vẽ', answered: 'đã trả lời', wrote: 'đã viết', continued: 'viết tiếp', guessed: 'đã đoán', you: ' (bạn)', nothing: '(không có gì)', sketchBy: 'hình vẽ của {name}' },
+    zh: { drewNext: '接着画', drew: '画了', answered: '回答了', wrote: '写了', continued: '接着写', guessed: '猜了', you: '（你）', nothing: '（空白）', sketchBy: '{name} 的画' },
+    'zh-Hant': { drewNext: '接著畫', drew: '畫了', answered: '回答了', wrote: '寫了', continued: '接著寫', guessed: '猜了', you: '（你）', nothing: '（空白）', sketchBy: '{name} 的畫' }
+  }));
   /** What a step did, from what came before it. */
   function verb(entry: Entry, index: number) {
     const before = entries[index - 1];
-    if (entry.kind === 'sketch') return before?.kind === 'sketch' ? 'drew next' : 'drew';
-    if (!index) return entry.question ? 'answered' : 'wrote';
-    return before?.kind === 'text' ? 'continued' : 'guessed';
+    if (entry.kind === 'sketch') return before?.kind === 'sketch' ? t.drewNext : t.drew;
+    if (!index) return entry.question ? t.answered : t.wrote;
+    return before?.kind === 'text' ? t.continued : t.guessed;
   }
   $effect(() => {
     const count = entries.length;
@@ -33,10 +41,10 @@
     <li class="message" class:mine>
       <Avatar id={entry.author} name={entry.authorName} src={session.avatars[entry.author]} />
       <div class="bubble" class:sketch={entry.kind === 'sketch' && !entry.skipped}>
-        <span class="author">{entry.authorName}{mine ? ' (you)' : ''} <span class="muted">{verb(entry, index)}</span></span>
-        {#if entry.question}<span class="question muted">“{entry.question}”</span>{/if}
-        {#if entry.skipped}<span class="muted"><em>(nothing)</em></span>
-        {:else if entry.kind === 'sketch' && entry.image}<img src={entry.image} alt={`sketch by ${entry.authorName}`} />
+        <span class="author">{entry.authorName}{mine ? t.you : ''} <span class="muted">{verb(entry, index)}</span></span>
+        {#if entry.question}<span class="question muted">“{questionText(entry.question)}”</span>{/if}
+        {#if entry.skipped}<span class="muted"><em>{t.nothing}</em></span>
+        {:else if entry.kind === 'sketch' && entry.image}<img src={entry.image} alt={say(t.sketchBy, { name: entry.authorName })} />
         {:else}<span class="text">{entry.text}</span>{/if}
       </div>
     </li>

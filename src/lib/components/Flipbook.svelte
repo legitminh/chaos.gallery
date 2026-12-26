@@ -1,10 +1,17 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { localized, say } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
 
   /** A flipbook: plays the frames in a loop. */
   let { frames, frameMs = 250 }: { frames: string[]; frameMs?: number } = $props();
   let index = $state(0), playing = $state(true);
+  const t = $derived(localized({
+    en: { frameOf: 'frame {n} of {total}', pause: 'pause', play: 'play', frame: 'frame {n}/{total}' },
+    vi: { frameOf: 'khung {n} trên {total}', pause: 'tạm dừng', play: 'phát', frame: 'khung {n}/{total}' },
+    zh: { frameOf: '第 {n} 帧，共 {total} 帧', pause: '暂停', play: '播放', frame: '第 {n}/{total} 帧' },
+    'zh-Hant': { frameOf: '第 {n} 幀，共 {total} 幀', pause: '暫停', play: '播放', frame: '第 {n}/{total} 幀' }
+  }));
   onMount(() => {
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced) playing = false;
@@ -18,10 +25,10 @@
 
 {#if frames.length}
   <figure class="flipbook">
-    <img src={current} alt={`frame ${Math.min(index, frames.length - 1) + 1} of ${frames.length}`} />
+    <img src={current} alt={say(t.frameOf, { n: Math.min(index, frames.length - 1) + 1, total: frames.length })} />
     <figcaption class="row">
-      <Control onclick={() => playing = !playing} aria-pressed={playing}>{playing ? 'pause' : 'play'}</Control>
-      <span class="muted">frame {Math.min(index, frames.length - 1) + 1}/{frames.length}</span>
+      <Control onclick={() => playing = !playing} aria-pressed={playing}>{playing ? t.pause : t.play}</Control>
+      <span class="muted">{say(t.frame, { n: Math.min(index, frames.length - 1) + 1, total: frames.length })}</span>
     </figcaption>
   </figure>
 {/if}

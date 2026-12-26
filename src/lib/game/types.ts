@@ -1,9 +1,11 @@
 /** Everything the players share. The host owns it; peers hold a replica so anyone can take over. */
 
+import type { Text } from '@legitminh/keyflow';
 import type { Language, WordTag } from './words';
 import type { PlaylistId } from './songs';
 import type { ListSource } from './lists';
 import { DEFAULT_ROLE_LIST, type RoleId, type Team } from './werewolf';
+import type { Notice } from './notices';
 
 export type GameType = 'sequential' | 'words' | 'songs' | 'werewolf';
 
@@ -94,24 +96,74 @@ const PLAIN: Partial<Settings> = { type: 'sequential', pattern: 'alternate', fir
 /** `loose`: keys the preset sets but that may change without leaving it. */
 export const GAME_TAGS = ['drawing', 'writing', 'guessing', 'music', 'social deduction'] as const;
 export type GameTag = typeof GAME_TAGS[number];
+export const GAME_TAG_LABELS: Record<GameTag, Text> = {
+  drawing: { en: 'drawing', vi: 'vẽ', zh: '绘画', 'zh-Hant': '繪畫' }, writing: { en: 'writing', vi: 'viết', zh: '写作', 'zh-Hant': '寫作' },
+  guessing: { en: 'guessing', vi: 'đoán', zh: '猜谜', 'zh-Hant': '猜謎' }, music: { en: 'music', vi: 'âm nhạc', zh: '音乐', 'zh-Hant': '音樂' },
+  'social deduction': { en: 'social deduction', vi: 'suy luận xã hội', zh: '社交推理', 'zh-Hant': '社交推理' }
+};
 /** `tags`: kinds of game, for filtering the game menu; a game can be several. */
-export interface Preset { id: string; label: string; about: string; tags: GameTag[]; patch: Partial<Settings>; loose?: (keyof Settings)[] }
+export interface Preset { id: string; label: Text; about: Text; tags: GameTag[]; patch: Partial<Settings>; loose?: (keyof Settings)[] }
 export const PRESETS: Preset[] = [
-  { id: 'sequential', label: 'sequential', about: 'write a prompt, draw what you get, describe what you see, pass it on.', tags: ['drawing', 'writing'], patch: { ...PLAIN } },
-  { id: 'memory', label: 'from memory', about: 'see a drawing for a few seconds, then redraw it from memory.', tags: ['drawing'], patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', peekSeconds: 6 } },
-  { id: 'blind', label: 'blindfold', about: 'your strokes stay invisible until the reveal.', tags: ['drawing', 'writing'], patch: { ...PLAIN, blind: true } },
-  { id: 'pile', label: 'pile on', about: 'each player adds to the drawing they get. one picture grows down the chain.', tags: ['drawing'], patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', addOn: 'continue' } },
-  { id: 'gap', label: 'fill the gap', about: 'part of the drawing you get is blanked out. fill it in.', tags: ['drawing'], patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', addOn: 'gap' } },
-  { id: 'flipbook', label: 'flipbook', about: 'each player draws the next frame over a faint copy of the last one. plays back as an animation.', tags: ['drawing'], patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', animation: true } },
-  { id: 'story', label: 'story', about: 'no drawing: each player continues the line they get.', tags: ['writing'], patch: { ...PLAIN, pattern: 'texts' } },
-  { id: 'masterpiece', label: 'masterpiece', about: 'one long drawing each, no passing, then a gallery vote.', tags: ['drawing'], patch: { ...PLAIN, firstKind: 'sketch', rounds: 1, perPlayer: false, sketchSeconds: 600, voteArt: true }, loose: ['sketchSeconds', 'voteArt'] },
-  { id: 'bookends', label: 'bookends', about: 'you write the first prompt of your stream and describe its final drawing.', tags: ['drawing', 'writing'], patch: { ...PLAIN, bookend: true } },
-  { id: 'icebreaker', label: 'icebreaker', about: 'answer a question about yourself; your answer is the first prompt.', tags: ['drawing', 'writing'], patch: { ...PLAIN, icebreaker: true } },
-  { id: 'tagteam', label: 'tag team', about: 'pairs share one live canvas and one place in the chain.', tags: ['drawing', 'writing'], patch: { ...PLAIN, teamSize: 2 } },
-  { id: 'test', label: 'test', about: 'free drawing with no timer, until the host exits. good for trying the tools.', tags: ['drawing'], patch: { ...PLAIN, firstKind: 'sketch', rounds: 1, perPlayer: false, speed: 'host', test: true } },
-  { id: 'words', label: 'guess the word', about: 'one player draws a secret word while everyone else guesses in chat.', tags: ['drawing', 'guessing'], patch: { type: 'words' } },
-  { id: 'songs', label: 'guess the song', about: 'one player plays a secret song on a keyboard while everyone else listens and guesses in chat.', tags: ['music', 'guessing'], patch: { type: 'songs' } },
-  { id: 'werewolf', label: 'werewolf', about: 'social deduction: secret roles act at night, then the village talks and votes someone out by day. find the werewolves before they outnumber you.', tags: ['social deduction'], patch: { type: 'werewolf' } }
+  { id: 'sequential',
+    label: { en: 'sequential', vi: 'nối tiếp', zh: '接力', 'zh-Hant': '接力' },
+    about: { en: 'write a prompt, draw what you get, describe what you see, pass it on.', vi: 'viết một đề bài, vẽ thứ bạn nhận được, tả thứ bạn thấy, rồi chuyền tiếp.', zh: '写一个题目，画出你拿到的内容，描述你看到的画，再传下去。', 'zh-Hant': '寫一個題目，畫出你拿到的內容，描述你看到的畫，再傳下去。' },
+    tags: ['drawing', 'writing'], patch: { ...PLAIN } },
+  { id: 'memory',
+    label: { en: 'from memory', vi: 'vẽ theo trí nhớ', zh: '凭记忆', 'zh-Hant': '憑記憶' },
+    about: { en: 'see a drawing for a few seconds, then redraw it from memory.', vi: 'xem một bức vẽ trong vài giây, rồi vẽ lại theo trí nhớ.', zh: '看一幅画几秒钟，然后凭记忆重画。', 'zh-Hant': '看一幅畫幾秒鐘，然後憑記憶重畫。' },
+    tags: ['drawing'], patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', peekSeconds: 6 } },
+  { id: 'blind',
+    label: { en: 'blindfold', vi: 'bịt mắt', zh: '蒙眼', 'zh-Hant': '矇眼' },
+    about: { en: 'your strokes stay invisible until the reveal.', vi: 'nét vẽ của bạn bị ẩn cho đến lúc công bố.', zh: '你的笔画在揭晓前都看不见。', 'zh-Hant': '你的筆畫在揭曉前都看不見。' },
+    tags: ['drawing', 'writing'], patch: { ...PLAIN, blind: true } },
+  { id: 'pile',
+    label: { en: 'pile on', vi: 'vẽ chồng', zh: '叠加', 'zh-Hant': '疊加' },
+    about: { en: 'each player adds to the drawing they get. one picture grows down the chain.', vi: 'mỗi người vẽ thêm vào bức vẽ mình nhận được. một bức tranh lớn dần theo chuỗi.', zh: '每位玩家在拿到的画上继续添加。一幅画沿着链条越画越多。', 'zh-Hant': '每位玩家在拿到的畫上繼續添加。一幅畫沿著鏈條越畫越多。' },
+    tags: ['drawing'], patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', addOn: 'continue' } },
+  { id: 'gap',
+    label: { en: 'fill the gap', vi: 'lấp chỗ trống', zh: '填空', 'zh-Hant': '填空' },
+    about: { en: 'part of the drawing you get is blanked out. fill it in.', vi: 'một phần bức vẽ bạn nhận được bị xóa trắng. hãy vẽ vào chỗ đó.', zh: '你拿到的画有一部分被抹空了，把它补上。', 'zh-Hant': '你拿到的畫有一部分被抹空了，把它補上。' },
+    tags: ['drawing'], patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', addOn: 'gap' } },
+  { id: 'flipbook',
+    label: { en: 'flipbook', vi: 'sách lật', zh: '翻页动画', 'zh-Hant': '翻頁動畫' },
+    about: { en: 'each player draws the next frame over a faint copy of the last one. plays back as an animation.', vi: 'mỗi người vẽ khung hình tiếp theo lên trên bản mờ của khung trước. cuối cùng phát lại thành hoạt hình.', zh: '每位玩家在上一帧的淡色副本上画下一帧，最后播放成动画。', 'zh-Hant': '每位玩家在上一幀的淡色副本上畫下一幀，最後播放成動畫。' },
+    tags: ['drawing'], patch: { ...PLAIN, pattern: 'sketches', firstKind: 'sketch', animation: true } },
+  { id: 'story',
+    label: { en: 'story', vi: 'truyện', zh: '故事', 'zh-Hant': '故事' },
+    about: { en: 'no drawing: each player continues the line they get.', vi: 'không vẽ: mỗi người viết tiếp câu mình nhận được.', zh: '不画画：每位玩家接着写拿到的句子。', 'zh-Hant': '不畫畫：每位玩家接著寫拿到的句子。' },
+    tags: ['writing'], patch: { ...PLAIN, pattern: 'texts' } },
+  { id: 'masterpiece',
+    label: { en: 'masterpiece', vi: 'kiệt tác', zh: '杰作', 'zh-Hant': '傑作' },
+    about: { en: 'one long drawing each, no passing, then a gallery vote.', vi: 'mỗi người vẽ một bức thật lâu, không chuyền, rồi cả phòng bỏ phiếu.', zh: '每人画一幅长时间的作品，不传递，最后画廊投票。', 'zh-Hant': '每人畫一幅長時間的作品，不傳遞，最後畫廊投票。' },
+    tags: ['drawing'], patch: { ...PLAIN, firstKind: 'sketch', rounds: 1, perPlayer: false, sketchSeconds: 600, voteArt: true }, loose: ['sketchSeconds', 'voteArt'] },
+  { id: 'bookends',
+    label: { en: 'bookends', vi: 'mở đầu và kết thúc', zh: '首尾呼应', 'zh-Hant': '首尾呼應' },
+    about: { en: 'you write the first prompt of your stream and describe its final drawing.', vi: 'bạn viết đề bài đầu tiên của chuỗi mình và tả bức vẽ cuối cùng của nó.', zh: '你写下自己这条链的第一个题目，并描述它最后的画。', 'zh-Hant': '你寫下自己這條鏈的第一個題目，並描述它最後的畫。' },
+    tags: ['drawing', 'writing'], patch: { ...PLAIN, bookend: true } },
+  { id: 'icebreaker',
+    label: { en: 'icebreaker', vi: 'làm quen', zh: '破冰', 'zh-Hant': '破冰' },
+    about: { en: 'answer a question about yourself; your answer is the first prompt.', vi: 'trả lời một câu hỏi về bản thân; câu trả lời là đề bài đầu tiên.', zh: '回答一个关于你自己的问题；你的回答就是第一个题目。', 'zh-Hant': '回答一個關於你自己的問題；你的回答就是第一個題目。' },
+    tags: ['drawing', 'writing'], patch: { ...PLAIN, icebreaker: true } },
+  { id: 'tagteam',
+    label: { en: 'tag team', vi: 'đồng đội', zh: '组队', 'zh-Hant': '組隊' },
+    about: { en: 'pairs share one live canvas and one place in the chain.', vi: 'từng cặp dùng chung một khung vẽ trực tiếp và một chỗ trong chuỗi.', zh: '两人一组，共用一块实时画布和链条中的一个位置。', 'zh-Hant': '兩人一組，共用一塊即時畫布和鏈條中的一個位置。' },
+    tags: ['drawing', 'writing'], patch: { ...PLAIN, teamSize: 2 } },
+  { id: 'test',
+    label: { en: 'test', vi: 'thử', zh: '试玩', 'zh-Hant': '試玩' },
+    about: { en: 'free drawing with no timer, until the host exits. good for trying the tools.', vi: 'vẽ tự do không giới hạn thời gian, đến khi chủ phòng thoát. hợp để thử các công cụ.', zh: '不限时自由绘画，直到房主退出。适合试用工具。', 'zh-Hant': '不限時自由繪畫，直到房主退出。適合試用工具。' },
+    tags: ['drawing'], patch: { ...PLAIN, firstKind: 'sketch', rounds: 1, perPlayer: false, speed: 'host', test: true } },
+  { id: 'words',
+    label: { en: 'guess the word', vi: 'đoán từ', zh: '你画我猜', 'zh-Hant': '你畫我猜' },
+    about: { en: 'one player draws a secret word while everyone else guesses in chat.', vi: 'một người vẽ một từ bí mật, những người còn lại đoán trong khung trò chuyện.', zh: '一位玩家画一个秘密词语，其他人在聊天里猜。', 'zh-Hant': '一位玩家畫一個秘密詞語，其他人在聊天裡猜。' },
+    tags: ['drawing', 'guessing'], patch: { type: 'words' } },
+  { id: 'songs',
+    label: { en: 'guess the song', vi: 'đoán bài hát', zh: '猜歌', 'zh-Hant': '猜歌' },
+    about: { en: 'one player plays a secret song on a keyboard while everyone else listens and guesses in chat.', vi: 'một người chơi một bài hát bí mật trên bàn phím đàn, những người còn lại nghe và đoán trong khung trò chuyện.', zh: '一位玩家用键盘弹奏一首秘密歌曲，其他人边听边在聊天里猜。', 'zh-Hant': '一位玩家用鍵盤彈奏一首秘密歌曲，其他人邊聽邊在聊天裡猜。' },
+    tags: ['music', 'guessing'], patch: { type: 'songs' } },
+  { id: 'werewolf',
+    label: { en: 'werewolf', vi: 'ma sói', zh: '狼人杀', 'zh-Hant': '狼人殺' },
+    about: { en: 'social deduction: secret roles act at night, then the village talks and votes someone out by day. find the werewolves before they outnumber you.', vi: 'suy luận xã hội: các vai bí mật hành động vào ban đêm, rồi ban ngày dân làng bàn bạc và bỏ phiếu loại một người. hãy tìm ra ma sói trước khi chúng đông hơn bạn.', zh: '社交推理：秘密身份在夜里行动，白天村民讨论并投票放逐一人。在狼人数量超过你们之前找出他们。', 'zh-Hant': '社交推理：秘密身分在夜裡行動，白天村民討論並投票放逐一人。在狼人數量超過你們之前找出他們。' },
+    tags: ['social deduction'], patch: { type: 'werewolf' } }
 ];
 
 /** The preset the settings match, if any. */
@@ -186,7 +238,7 @@ export interface WolfPublic {
   /** Public notes: target → author → text. */
   notes: Record<string, Record<string, string>>;
   /** The latest announcement (who died, the vote's result). */
-  news: string[];
+  news: Notice[];
 }
 
 /** What one werewolf player knows about themself. */
@@ -215,6 +267,8 @@ export interface ChatLine {
   name: string;
   text: string;
   kind: 'chat' | 'correct' | 'close' | 'system' | 'wolf' | 'ghost';
+  /** System lines: the announcement, read in each player's language. */
+  notice?: Notice;
   inner?: boolean;
 }
 

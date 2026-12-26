@@ -1,7 +1,9 @@
 /** Export a finished stream as an animated GIF or a zip of PNG cards (one per step). */
 import { GIFEncoder, quantize, applyPalette } from 'gifenc';
 import { zipSync } from 'fflate';
+import { localized, say } from '@legitminh/keyflow';
 import type { Entry } from './types';
+import { questionText } from './questions';
 import { loadImage } from './images';
 
 const W = 960, H = 820, HEADER = 100;
@@ -10,8 +12,10 @@ function wrap(context: CanvasRenderingContext2D, text: string, width: number) {
   const lines: string[] = [];
   for (const paragraph of text.split('\n')) {
     let line = '';
-    for (const word of paragraph.split(/\s+/)) {
-      const next = line ? `${line} ${word}` : word;
+    // Chinese breaks between any two characters; other scripts between words.
+    for (const word of paragraph.match(/[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]|[^\s\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]+/g) ?? []) {
+      const joined = /[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]$/.test(line) || /^[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(word);
+      const next = line ? `${line}${joined ? '' : ' '}${word}` : word;
       if (context.measureText(next).width > width && line) { lines.push(line); line = word; } else line = next;
     }
     lines.push(line);
@@ -35,11 +39,17 @@ async function card(entry: Entry, index: number, avatars: Record<string, string>
     } catch { /* skip */ }
   }
   context.fillStyle = '#ffffff'; context.font = 'bold 34px system-ui, sans-serif'; context.textBaseline = 'middle';
-  const verb = entry.kind === 'sketch' ? 'drew' : !index ? (entry.question ? 'answered' : 'wrote') : before?.kind === 'text' ? 'continued' : 'guessed';
-  context.fillText(`${index + 1}. ${entry.authorName} ${verb}`, avatar ? 120 : 36, HEADER / 2);
+  const t = localized({
+    en: { drew: '{name} drew', answered: '{name} answered', wrote: '{name} wrote', continued: '{name} continued', guessed: '{name} guessed', nothing: '(nothing)' },
+    vi: { drew: '{name} đã vẽ', answered: '{name} đã trả lời', wrote: '{name} đã viết', continued: '{name} viết tiếp', guessed: '{name} đã đoán', nothing: '(không có gì)' },
+    zh: { drew: '{name} 画了', answered: '{name} 回答了', wrote: '{name} 写了', continued: '{name} 接着写', guessed: '{name} 猜了', nothing: '（空白）' },
+    'zh-Hant': { drew: '{name} 畫了', answered: '{name} 回答了', wrote: '{name} 寫了', continued: '{name} 接著寫', guessed: '{name} 猜了', nothing: '（空白）' }
+  });
+  const verb = entry.kind === 'sketch' ? t.drew : !index ? (entry.question ? t.answered : t.wrote) : before?.kind === 'text' ? t.continued : t.guessed;
+  context.fillText(`${index + 1}. ${say(verb, { name: entry.authorName })}`, avatar ? 120 : 36, HEADER / 2);
   if (entry.skipped) {
     context.fillStyle = '#888'; context.font = 'italic 40px system-ui, sans-serif'; context.textAlign = 'center';
-    context.fillText('(nothing)', W / 2, HEADER + (H - HEADER) / 2);
+    context.fillText(t.nothing, W / 2, HEADER + (H - HEADER) / 2);
   } else if (entry.kind === 'sketch' && entry.image) {
     const image = await loadImage(entry.image);
     const scale = Math.min(W / image.width, (H - HEADER) / image.height);
@@ -48,7 +58,7 @@ async function card(entry: Entry, index: number, avatars: Record<string, string>
     context.fillStyle = '#1f2430'; context.font = 'bold 56px system-ui, sans-serif'; context.textAlign = 'center';
     if (entry.question) {
       context.fillStyle = '#6b7080'; context.font = 'italic 32px system-ui, sans-serif';
-      wrap(context, entry.question, W - 120).slice(0, 2).forEach((line, i) => context.fillText(line, W / 2, HEADER + 60 + i * 40));
+      wrap(context, questionText(entry.question), W - 120).slice(0, 2).forEach((line, i) => context.fillText(line, W / 2, HEADER + 60 + i * 40));
       context.fillStyle = '#1f2430'; context.font = 'bold 56px system-ui, sans-serif';
     }
     const lines = wrap(context, `“${entry.text ?? ''}”`, W - 120).slice(0, 8);

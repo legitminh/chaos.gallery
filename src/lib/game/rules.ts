@@ -1,3 +1,4 @@
+import { say } from '@legitminh/keyflow';
 import type { EntryKind, Settings } from './types';
 import { isTurnGame } from './lists';
 
@@ -61,9 +62,11 @@ export function roundSeconds(settings: Settings, kind: EntryKind, round = 0, tot
 
 /** The kind label of the rounds, for the lobby. */
 export function patternLabel(settings: Settings) {
-  if (settings.pattern === 'texts') return 'text only';
-  if (settings.pattern === 'sketches') return settings.firstKind === 'text' ? 'text, then sketches' : 'sketches only';
-  return settings.firstKind === 'text' ? 'text, sketch, text…' : 'sketch, text, sketch…';
+  if (settings.pattern === 'texts') return say({ en: 'text only', vi: 'chỉ chữ', zh: '只有文字', 'zh-Hant': '只有文字' });
+  if (settings.pattern === 'sketches') return settings.firstKind === 'text' ? say({ en: 'text, then sketches', vi: 'chữ, rồi toàn hình vẽ', zh: '先文字，然后都是画', 'zh-Hant': '先文字，然後都是畫' })
+    : say({ en: 'sketches only', vi: 'chỉ hình vẽ', zh: '只有画', 'zh-Hant': '只有畫' });
+  return settings.firstKind === 'text' ? say({ en: 'text, sketch, text…', vi: 'chữ, vẽ, chữ…', zh: '文字、画、文字…', 'zh-Hant': '文字、畫、文字…' })
+    : say({ en: 'sketch, text, sketch…', vi: 'vẽ, chữ, vẽ…', zh: '画、文字、画…', 'zh-Hant': '畫、文字、畫…' });
 }
 
 /** A small seeded random generator, so every teammate gets the same gap. */

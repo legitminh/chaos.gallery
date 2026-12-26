@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { localized, say } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
 
   /** Seconds left (number only), counting down. Pressing it hides or shows the number; the choice is remembered. */
@@ -7,6 +8,12 @@
   const KEY = 'chaos-gallery:timer-hidden';
   let hidden = $state(false), now = $state(Date.now()), fired = false;
   try { hidden = localStorage.getItem(KEY) === '1'; } catch { /* unavailable */ }
+  const t = $derived(localized({
+    en: { show: 'show time left', hide: 'hide time left', left: '{seconds} seconds left, hide' },
+    vi: { show: 'hiện thời gian còn lại', hide: 'ẩn thời gian còn lại', left: 'còn {seconds} giây, ẩn' },
+    zh: { show: '显示剩余时间', hide: '隐藏剩余时间', left: '还剩 {seconds} 秒，点击隐藏' },
+    'zh-Hant': { show: '顯示剩餘時間', hide: '隱藏剩餘時間', left: '還剩 {seconds} 秒，點擊隱藏' }
+  }));
   const left = $derived(Math.max(0, Math.ceil((deadline - now) / 1000)));
   $effect(() => { void deadline; fired = false; });
   onMount(() => {
@@ -20,7 +27,7 @@
 </script>
 
 <span class="timer" class:urgent={!hidden && left <= 10}>
-  <Control onclick={toggle} aria-label={hidden ? 'show time left' : `${left} seconds left, hide`} title={hidden ? 'show time left' : 'hide time left'}>
+  <Control onclick={toggle} aria-label={hidden ? t.show : say(t.left, { seconds: left })} title={hidden ? t.show : t.hide}>
     <!-- Same width either way: Keyflow fits shortcuts to button widths, so a narrower button would move them. -->
     <span class="seconds">{#if hidden}<span aria-hidden="true">⏱</span>{:else}{left}{/if}</span>
   </Control>

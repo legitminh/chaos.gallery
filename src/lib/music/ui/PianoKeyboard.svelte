@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { KeyboardDisplay, interaction, type InteractionEvent } from '@legitminh/keyflow';
+  import { KeyboardDisplay, interaction, say, type InteractionEvent } from '@legitminh/keyflow';
   import PianoKey from './PianoKey.svelte';
   import { NOTE_NAMES, noteAt, parseOctaveRange, type PianoNote } from '../notes';
   import { keyboard } from '../keyboard.svelte';
@@ -47,7 +47,7 @@
   }
 </script>
 
-<section class="keyboard-view" aria-label="keyboard"
+<section class="keyboard-view" aria-label={say({ en: 'keyboard', vi: 'bàn phím', zh: '键盘', 'zh-Hant': '鍵盤' })}
   use:interaction={{ on_pressed_down: pointerDown, on_pressed_up: pointerUp, on_cursor_exit: (event) => { if (event.pointer_type !== 'touch') releaseMouse(); } }}
   style:padding={(['top', 'right', 'bottom', 'left'] as const).map((side) => `calc(var(--min-box) * ${keyboard.margins[side]})`).join(' ')}
   style:--key-border={keyboard.keyBorder} style:--key-size={`calc(var(--min-box) * ${keyboard.keySize})`}

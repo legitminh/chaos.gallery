@@ -1,10 +1,17 @@
 <script lang="ts">
   import { tick, onMount } from 'svelte';
-  import { LineTextBox } from '@legitminh/keyflow';
+  import { LineTextBox, localized } from '@legitminh/keyflow';
   import { session } from '../game/session.svelte';
+  import { noticeText } from '../game/notices';
 
   /** Guess-the-word chat: the lines this player can see, and a box to guess or talk. Enter sends and keeps typing; Esc leaves the box. */
-  let { placeholder = 'type your guess', autofocus = false }: { placeholder?: string; autofocus?: boolean } = $props();
+  let { placeholder, autofocus = false }: { placeholder?: string; autofocus?: boolean } = $props();
+  const t = $derived(localized({
+    en: { guess: 'type your guess', guessLabel: 'guess', chat: 'chat' },
+    vi: { guess: 'nhập câu đoán', guessLabel: 'đoán', chat: 'trò chuyện' },
+    zh: { guess: '输入你的猜测', guessLabel: '猜', chat: '聊天' },
+    'zh-Hant': { guess: '輸入你的猜測', guessLabel: '猜', chat: '聊天' }
+  }));
   let text = $state(''), box = $state<ReturnType<typeof LineTextBox>>(), list = $state<HTMLOListElement>();
   let sending = false;
 
@@ -25,17 +32,17 @@
 </script>
 
 <div class="word-chat">
-  <ol class="lines" bind:this={list} aria-live="polite" aria-label="chat">
+  <ol class="lines" bind:this={list} aria-live="polite" aria-label={t.chat}>
     {#each session.chat as line (line.id)}
       <li class={`line ${line.kind}`} class:inner={line.inner}>
         {#if line.kind === 'chat'}<strong>{line.name}</strong> <span>{line.text}</span>
-        {:else}<span>{line.text}</span>{/if}
+        {:else}<span>{line.notice ? noticeText(line.notice) : line.text}</span>{/if}
       </li>
     {/each}
   </ol>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="entry" onkeydowncapture={keydown}>
-    <LineTextBox bind:this={box} bind:value={text} label="guess" {placeholder} maxlength={100} onexit={exit} />
+    <LineTextBox bind:this={box} bind:value={text} label={t.guessLabel} placeholder={placeholder ?? t.guess} maxlength={100} onexit={exit} />
   </div>
 </div>
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ExitButton } from '@legitminh/keyflow';
+  import { ExitButton, localized, say } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
   import Overlay from './Overlay.svelte';
   import { ROLES, type RoleId } from '../game/werewolf';
@@ -8,14 +8,21 @@
   let { role }: { role: RoleId } = $props();
   let open = $state(false);
   const info = $derived(ROLES[role]);
+  const t = $derived(localized({
+    en: { what: 'what the {role} does', team: 'team', wolves: 'werewolves', village: 'village' },
+    vi: { what: '{role} làm gì', team: 'phe', wolves: 'ma sói', village: 'dân làng' },
+    zh: { what: '{role}的能力', team: '阵营', wolves: '狼人', village: '村民' },
+    'zh-Hant': { what: '{role}的能力', team: '陣營', wolves: '狼人', village: '村民' }
+  }));
+  const label = $derived(say(info.label));
 </script>
 
-<Control class="help" onclick={() => open = true} aria-label={`what the ${info.label} does`} title={`what the ${info.label} does`}><span class="help-mark" aria-hidden="true">?</span></Control>
+<Control class="help" onclick={() => open = true} aria-label={say(t.what, { role: label })} title={say(t.what, { role: label })}><span class="help-mark" aria-hidden="true">?</span></Control>
 
-<Overlay bind:open label={info.label} detached>
-  <h2><span aria-hidden="true">{info.icon}</span> {info.label}</h2>
-  <p class="team">team: <strong>{info.team === 'wolves' ? 'werewolves' : 'village'}</strong></p>
-  <p>{info.about}</p>
+<Overlay bind:open {label} detached>
+  <h2><span aria-hidden="true">{info.icon}</span> {label}</h2>
+  <p class="team">{t.team}: <strong>{info.team === 'wolves' ? t.wolves : t.village}</strong></p>
+  <p>{say(info.about)}</p>
   <div class="row"><ExitButton on_close={() => open = false} /></div>
 </Overlay>
 

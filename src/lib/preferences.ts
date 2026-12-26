@@ -1,5 +1,5 @@
-/** Keyflow's display preferences (theme, size, scrolling, shortcut labels, font), saved under the player data prefix. */
-import { default_font_stack, detect_keypath_visible, keypath_visibility, lockstep_scrolling, min_box, set_text_font, set_theme_id, themes, type KeyflowOptions } from '@legitminh/keyflow';
+/** Keyflow's display preferences (language, theme, size, scrolling, shortcut labels, font), saved under the player data prefix. */
+import { default_font_stack, detect_keypath_visible, detect_language, is_language, language, language_tags, keypath_visibility, lockstep_scrolling, min_box, set_text_font, set_theme_id, themes, type KeyflowOptions } from '@legitminh/keyflow';
 import { onPlayerDataReplaced } from './storage';
 
 const PREFIX = 'chaos-gallery:';
@@ -31,4 +31,7 @@ onPlayerDataReplaced(() => {
   const keypath = read('keypath_visible');
   keypath_visibility.set(keypath === null ? detect_keypath_visible() : keypath !== 'false');
   void set_text_font(read('text_font') ?? DEFAULT_FONT);
+  const saved = read('language');
+  if (is_language(saved)) language.set(saved);
+  else { language.current = detect_language(); document.documentElement.lang = language_tags[language.current]; }
 });
