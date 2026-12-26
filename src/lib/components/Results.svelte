@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { localized, say } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
   import Avatar from './Avatar.svelte';
   import StreamChat from './StreamChat.svelte';
@@ -12,7 +13,17 @@
   /** The grand reveal: a drumroll per category, then the winners with confetti, then a recap. */
   let { winners }: { winners: Partial<Record<VoteCategory, Winner[]>> } = $props();
   const categories = (['art', 'prompt'] as VoteCategory[]).filter((category) => winners[category]);
-  const titles: Record<VoteCategory, string> = { art: 'best art', prompt: 'best prompt' };
+  const t = $derived(localized({
+    en: { art: 'best art', prompt: 'best prompt', award: 'and the award for', drumroll: 'drumroll', nobody: 'nobody voted. everyone loses!', winning: 'winning sketch by {name}', vote: '1 vote', votes: '{n} votes', next: 'next', skip: 'skip to recap',
+      leave: 'leave lobby', wrap: 'that’s a wrap', noVotes: 'no votes', streams: 'streams', someone: 'someone', story: '{name}’s story', stream: '{name}’s stream', hide: 'hide', view: 'view', again: 'play again', change: 'change settings', waiting: 'waiting for the host to start again…' },
+    vi: { art: 'bức vẽ đẹp nhất', prompt: 'đề bài hay nhất', award: 'và giải thưởng cho', drumroll: 'hồi trống', nobody: 'không ai bỏ phiếu. ai cũng thua!', winning: 'bức vẽ thắng giải của {name}', vote: '1 phiếu', votes: '{n} phiếu', next: 'tiếp', skip: 'xem tổng kết',
+      leave: 'rời phòng', wrap: 'xong rồi!', noVotes: 'không có phiếu', streams: 'các chuỗi', someone: 'ai đó', story: 'câu chuyện của {name}', stream: 'chuỗi của {name}', hide: 'ẩn', view: 'xem', again: 'chơi lại', change: 'đổi cài đặt', waiting: 'đang chờ chủ phòng bắt đầu lại…' },
+    zh: { art: '最佳画作', prompt: '最佳题目', award: '获奖的是', drumroll: '击鼓', nobody: '没有人投票。大家都输了！', winning: '{name} 的获奖画作', vote: '1 票', votes: '{n} 票', next: '下一个', skip: '跳到总结',
+      leave: '离开房间', wrap: '圆满结束', noVotes: '没有票', streams: '所有链', someone: '某人', story: '{name} 的故事', stream: '{name} 的链', hide: '隐藏', view: '查看', again: '再玩一次', change: '更改设置', waiting: '等待房主重新开始…' },
+    'zh-Hant': { art: '最佳畫作', prompt: '最佳題目', award: '獲獎的是', drumroll: '擊鼓', nobody: '沒有人投票。大家都輸了！', winning: '{name} 的獲獎畫作', vote: '1 票', votes: '{n} 票', next: '下一個', skip: '跳到總結',
+      leave: '離開房間', wrap: '圓滿結束', noVotes: '沒有票', streams: '所有鏈', someone: '某人', story: '{name} 的故事', stream: '{name} 的鏈', hide: '隱藏', view: '查看', again: '再玩一次', change: '更改設定', waiting: '等待房主重新開始…' }
+  }));
+  const titles = $derived<Record<VoteCategory, string>>({ art: t.art, prompt: t.prompt });
   let stage = $state(0), drumroll = $state(true), leaving = $state(false), viewing = $state<number>();
   let confetti = $state<HTMLCanvasElement>();
   const current = $derived(categories[stage]);
@@ -67,37 +78,37 @@
 
 {#if !done && current}
   <div class="stage" aria-live="polite">
-    <p class="kicker">and the award for</p>
+    <p class="kicker">{t.award}</p>
     <h1 class="award">{titles[current]}</h1>
     {#if drumroll}
-      <div class="drum" aria-label="drumroll"><span></span><span></span><span></span></div>
+      <div class="drum" aria-label={t.drumroll}><span></span><span></span><span></span></div>
     {:else if !winners[current]?.length}
-      <p class="none">nobody voted. everyone loses!</p>
+      <p class="none">{t.nobody}</p>
     {:else}
       <div class="winners">
         {#each winners[current]! as winner, index (winner.key)}
           {@const entry = session.entry(winner.key)}
           {#if entry}
             <figure class="winner" style:--delay={`${index * 180}ms`}>
-              {#if entry.kind === 'sketch'}<img src={entry.image} alt={`winning sketch by ${entry.authorName}`} />
+              {#if entry.kind === 'sketch'}<img src={entry.image} alt={say(t.winning, { name: entry.authorName })} />
               {:else}<blockquote>“{entry.text}”</blockquote>{/if}
               <figcaption><Avatar id={entry.author} name={entry.authorName} src={session.avatars[entry.author]} /> <strong>{entry.authorName}</strong>
-                <span class="muted">· {winner.votes} {winner.votes === 1 ? 'vote' : 'votes'}</span></figcaption>
+                <span class="muted">· {winner.votes === 1 ? t.vote : say(t.votes, { n: winner.votes })}</span></figcaption>
             </figure>
           {/if}
         {/each}
       </div>
     {/if}
     <div class="row skip">
-      {#if !drumroll}<Control onclick={next}>next</Control>{/if}
-      <Control onclick={skip}>skip to recap</Control>
+      {#if !drumroll}<Control onclick={next}>{t.next}</Control>{/if}
+      <Control onclick={skip}>{t.skip}</Control>
     </div>
   </div>
 {:else}
   <div class="page">
     <div class="toolbar">
-      <Control keys="esc" onclick={() => leaving = true}>leave lobby</Control>
-      <h1>that's a wrap</h1>
+      <Control keys="esc" onclick={() => leaving = true}>{t.leave}</Control>
+      <h1>{t.wrap}</h1>
     </div>
     {#if categories.length}
       <div class="recap">
@@ -114,18 +125,18 @@
                 </div>
                 {#if entry.kind === 'sketch'}<img class="thumb" src={entry.image} alt="" />{/if}
               {/if}
-            {:else}<p class="muted">no votes</p>{/each}
+            {:else}<p class="muted">{t.noVotes}</p>{/each}
           </section>
         {/each}
       </div>
     {/if}
 
-    <h2>streams</h2>
+    <h2>{t.streams}</h2>
     {#each streams as list, index (index)}
       <section class="stream">
         <div class="row">
-          <strong>{list[0]?.authorName ?? 'someone'}'s {session.shared?.settings.pattern === 'texts' ? 'story' : 'stream'}</strong>
-          <Control onclick={() => viewing = viewing === index ? undefined : index} aria-pressed={viewing === index}>{viewing === index ? 'hide' : 'view'}</Control>
+          <strong>{say(session.shared?.settings.pattern === 'texts' ? t.story : t.stream, { name: list[0]?.authorName ?? t.someone })}</strong>
+          <Control onclick={() => viewing = viewing === index ? undefined : index} aria-pressed={viewing === index}>{viewing === index ? t.hide : t.view}</Control>
           <ExportButtons entries={list} />
         </div>
         {#if viewing === index}
@@ -137,14 +148,14 @@
 
     <div class="row end">
       {#if session.isHost}
-        <Control onclick={() => session.start()}>play again</Control>
-        <Control onclick={() => session.backToLobby()}>change settings</Control>
-      {:else}<span class="muted">waiting for the host to start again…</span>{/if}
+        <Control onclick={() => session.start()}>{t.again}</Control>
+        <Control onclick={() => session.backToLobby()}>{t.change}</Control>
+      {:else}<span class="muted">{t.waiting}</span>{/if}
     </div>
   </div>
 {/if}
 
-<ConfirmLeave bind:open={leaving} message="leave the lobby?" onconfirm={() => session.leave()} />
+<ConfirmLeave bind:open={leaving} message={say({ en: 'leave the lobby?', vi: 'rời phòng?', zh: '离开房间？', 'zh-Hant': '離開房間？' })} onconfirm={() => session.leave()} />
 
 <style>
   .confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 40; }

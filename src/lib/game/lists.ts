@@ -2,6 +2,7 @@
  * What guessers guess in the turn-based modes: the built-in list (word bank or playlist), the host's
  * custom list, or both. Custom lists are plain strings, one per entry, and travel with the settings.
  */
+import type { Text } from '@legitminh/keyflow';
 import type { Settings } from './types';
 import { normalize, wordsFor } from './words';
 import { cleanTitle, playlistOf } from './songs';
@@ -9,8 +10,10 @@ import { cleanTitle, playlistOf } from './songs';
 export const MAX_CUSTOM = 500;
 export const MAX_ENTRY = 60;
 export type ListSource = 'bank' | 'custom' | 'both';
-export const LIST_SOURCES: { id: ListSource; label: string }[] = [
-  { id: 'bank', label: 'built-in only' }, { id: 'custom', label: 'custom only' }, { id: 'both', label: 'built-in and custom' }
+export const LIST_SOURCES: { id: ListSource; label: Text }[] = [
+  { id: 'bank', label: { en: 'built-in only', vi: 'chỉ danh sách có sẵn', zh: '只用内置', 'zh-Hant': '只用內建' } },
+  { id: 'custom', label: { en: 'custom only', vi: 'chỉ danh sách riêng', zh: '只用自定义', 'zh-Hant': '只用自訂' } },
+  { id: 'both', label: { en: 'built-in and custom', vi: 'có sẵn và riêng', zh: '内置和自定义', 'zh-Hant': '內建和自訂' } }
 ];
 
 /** The turn-based guessing modes. */

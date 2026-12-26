@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ExitButton } from '@legitminh/keyflow';
+  import { ExitButton, localized, say } from '@legitminh/keyflow';
   import { onDestroy } from 'svelte';
   import Control from '../../sketch/Control.svelte';
   import Overlay from '../Overlay.svelte';
@@ -9,6 +9,12 @@
 
   /** A page over the lobby explaining a mode, with its rounds acted out by pretend players. The lobby keeps running underneath. */
   let { open = $bindable(false), title, about, settings }: { open?: boolean; title: string; about: string; settings: Settings } = $props();
+  const t = $derived(localized({
+    en: { how: 'how {game} works', howBefore: 'how ', howAfter: ' works', exitTest: 'exit test → lobby', noTimer: 'no timer · the host ends the round', previous: 'previous', pause: 'pause', play: 'play', next: 'next', step: 'step {n}/{total}', inMode: 'in this mode' },
+    vi: { how: 'cách chơi {game}', howBefore: 'cách chơi ', howAfter: '', exitTest: 'thoát chế độ thử → phòng chờ', noTimer: 'không hẹn giờ · chủ phòng kết thúc vòng', previous: 'trước', pause: 'tạm dừng', play: 'phát', next: 'tiếp', step: 'bước {n}/{total}', inMode: 'trong chế độ này' },
+    zh: { how: '{game}怎么玩', howBefore: '', howAfter: '怎么玩', exitTest: '退出试玩 → 房间', noTimer: '不计时 · 由房主结束这一轮', previous: '上一步', pause: '暂停', play: '播放', next: '下一步', step: '第 {n}/{total} 步', inMode: '这个模式' },
+    'zh-Hant': { how: '{game}怎麼玩', howBefore: '', howAfter: '怎麼玩', exitTest: '退出試玩 → 房間', noTimer: '不計時 · 由房主結束這一輪', previous: '上一步', pause: '暫停', play: '播放', next: '下一步', step: '第 {n}/{total} 步', inMode: '這個模式' }
+  }));
   const guide = $derived(buildGuide(settings));
   const notes = $derived(describe(settings));
   const n = $derived(guide.seats.length);
@@ -41,10 +47,10 @@
   const names = (seat: number) => guide.seats[seat]?.map((actor) => ACTORS[actor].name).join(' & ') ?? '';
 </script>
 
-<Overlay bind:open label={`how ${title} works`} wide>
+<Overlay bind:open label={say(t.how, { game: title })} wide>
   <div class="toolbar">
     <ExitButton on_close={() => open = false} />
-    <h1>how <em>{title}</em> works</h1>
+    <h1>{t.howBefore}<em>{title}</em>{t.howAfter}</h1>
   </div>
   <p class="about">{about}</p>
 
@@ -112,7 +118,7 @@
               <ol class="chain">
                 {#each step.chain as content, i (i)}<li style:--i={i}><GuideContent {content} small /></li>{/each}
               </ol>
-            {:else}<p class="exit">exit test → lobby</p>{/if}
+            {:else}<p class="exit">{t.exitTest}</p>{/if}
           </div>
         {/key}
       {:else}
@@ -139,19 +145,19 @@
       {#key index}
         {#if step.timer !== undefined}
           <div class="timer" style:--share={step.timer} style:--duration={`${duration(step)}ms`}><span></span></div>
-        {:else}<p class="muted no-timer">no timer · the host ends the round</p>{/if}
+        {:else}<p class="muted no-timer">{t.noTimer}</p>{/if}
       {/key}
     {/if}
   {/if}
 
   <div class="row">
-    <Control onclick={() => go(-1)}>previous</Control>
-    <Control onclick={() => playing = !playing} aria-pressed={playing}>{playing ? 'pause' : 'play'}</Control>
-    <Control onclick={() => go(1)}>next</Control>
-    <span class="muted">step {index + 1}/{guide.steps.length}</span>
+    <Control onclick={() => go(-1)}>{t.previous}</Control>
+    <Control onclick={() => playing = !playing} aria-pressed={playing}>{playing ? t.pause : t.play}</Control>
+    <Control onclick={() => go(1)}>{t.next}</Control>
+    <span class="muted">{say(t.step, { n: index + 1, total: guide.steps.length })}</span>
   </div>
 
-  <h2>in this mode</h2>
+  <h2>{t.inMode}</h2>
   <ul class="notes">{#each notes as note (note)}<li>{note}</li>{/each}</ul>
 </Overlay>
 

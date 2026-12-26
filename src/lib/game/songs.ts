@@ -2,11 +2,13 @@
  * Playlists for "guess the song" (the word banks of guess the word). Titles are what guessers type:
  * letters (any script), digits and spaces only; case and accents don't matter.
  */
+import type { Text } from '@legitminh/keyflow';
+
 export interface Song { title: string; composer?: string }
 export type PlaylistId = 'classical';
-export const PLAYLISTS: { id: PlaylistId; label: string; songs: Song[] }[] = [
+export const PLAYLISTS: { id: PlaylistId; label: Text; songs: Song[] }[] = [
   {
-    id: 'classical', label: 'top classical (demo)', songs: [
+    id: 'classical', label: { en: 'top classical (demo)', vi: 'nhạc cổ điển nổi tiếng (bản thử)', zh: '热门古典乐（演示）', 'zh-Hant': '熱門古典樂（示範）' }, songs: [
       { title: 'Fur Elise', composer: 'Ludwig van Beethoven' },
       { title: 'Moonlight Sonata', composer: 'Ludwig van Beethoven' },
       { title: 'Ode to Joy', composer: 'Ludwig van Beethoven' },

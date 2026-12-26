@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { KeyboardKeyDisplay, bucket_hue, hue_color, type InteractionEvent } from '@legitminh/keyflow';
+  import { KeyboardKeyDisplay, bucket_hue, hue_color, say, type InteractionEvent } from '@legitminh/keyflow';
   import type { PianoNote } from '../notes';
 
   /** One key of the grid keyboard (from nha.code): pointer, touch and its keyboard key all play it. */
@@ -34,7 +34,7 @@
 </script>
 
 <div class="piano-cell" class:sounding={pressed} style:--octave-color={color} data-note={note.id} data-midi={note.midi}>
-  <KeyboardKeyDisplay key={note.hex} label={`${note.name}, octave ${note.octave}, key ${note.hex}`}
+  <KeyboardKeyDisplay key={note.hex} label={say({ en: '{name}, octave {octave}, key {key}', vi: '{name}, quãng tám {octave}, phím {key}', zh: '{name}，第 {octave} 八度，按键 {key}', 'zh-Hant': '{name}，第 {octave} 八度，按鍵 {key}' }, { name: note.name, octave: note.octave, key: note.hex })}
     {pressed} {disabled} {color} on_pressed_down={down} on_pressed_up={up}
     on_cursor_enter={enter} on_cursor_exit={exit}
     onkey={(event) => { if (event.type === 'keydown') onactivate(); }}>

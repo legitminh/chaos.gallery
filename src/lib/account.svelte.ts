@@ -6,6 +6,7 @@
  * in this browser only.
  */
 import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { say } from '@legitminh/keyflow';
 import { profile } from './profile.svelte';
 import { PROFILE_KEY, dataOwner, playerConfig, playerDataReplaced, replacePlayerData, setDataOwner } from './storage';
 
@@ -102,7 +103,7 @@ async function loadProfile(id: string) {
   const db = await supabase();
   // `*` so a database without the newer `config` column still loads.
   const { data, error } = await db.from('profiles').select('*').eq('id', id).maybeSingle();
-  if (error) { account.error = `could not load your profile: ${error.message}`; return; }
+  if (error) { account.error = say({ en: 'could not load your profile: {error}', vi: 'không tải được hồ sơ của bạn: {error}', zh: '无法加载你的资料：{error}', 'zh-Hant': '無法載入你的資料：{error}' }, { error: error.message }); return; }
   if (account.id !== id) return;
   if (data) replaceLocal({ ...(data.config ?? {}), [PROFILE_KEY]: JSON.stringify({ name: data.name ?? '', avatar: data.avatar ?? undefined }) });
   setDataOwner(id);
@@ -119,7 +120,7 @@ async function saveRemote() {
   if (!id || id !== loadedId || body === lastSaved) return;
   saving = (async () => {
     const { error } = await (await supabase()).from('profiles').upsert({ id, ...JSON.parse(body), updated_at: new Date().toISOString() });
-    if (error) account.error = `could not save your profile: ${error.message}`;
+    if (error) account.error = say({ en: 'could not save your profile: {error}', vi: 'không lưu được hồ sơ của bạn: {error}', zh: '无法保存你的资料：{error}', 'zh-Hant': '無法儲存你的資料：{error}' }, { error: error.message });
     else lastSaved = body;
   })();
   try { await saving; } finally { saving = undefined; }

@@ -4,7 +4,7 @@
    * layer, with the round timer and a leave (Esc) control on the tool stream.
    */
   import { onMount, untrack, type Snippet } from 'svelte';
-  import { get_input_frame, active_input_frame, min_box, HorizontalSlider, NumberBox, parse_number, HoldLayer, StaticButton } from '@legitminh/keyflow';
+  import { get_input_frame, active_input_frame, min_box, HorizontalSlider, NumberBox, parse_number, HoldLayer, StaticButton, localized, say } from '@legitminh/keyflow';
   import { CanvasRenderer, InputController, ViewTransform, fromPointerEvents, growQuad, nudgeQuad, quadAngle, rectQuad, translateQuad, turnQuad, moveCorner, moveEdge, edgeMidpoint,
     sanitizeBrush, KRITA_BASIC_PACK, type Brush, type VisualEditor, type Rect, type Quad } from 'visual.editor';
   import { EyedropperIcon, ReferenceIcon, ReferenceTool as SharedReferenceTool, SnapKey, ToolPane, TransformTools, type ToolPaneController } from 'visual.editor/keyflow';
@@ -44,6 +44,32 @@
   const read = <T,>(...args: [...unknown[], T]): T => args[args.length - 1] as T;
   let revision = $state(0), stateVersion = $state(0), selectionVersion = $state(0), viewVersion = $state(0);
   let notice = $state('');
+  const t = $derived(localized({
+    en: { filled: 'filled.', noFill: 'nothing to fill there.', noSelection: 'nothing selected.', picked: 'picked {color}.', noPick: 'nothing to pick there.', empty: 'the canvas is empty.',
+      penSize: 'pen size', penSizeValue: 'pen size value', opacity: 'opacity', opacityValue: 'brush opacity value', opacityLabel: 'brush opacity', samples: 'eyedropper samples', allLayers: 'all layers', activeLayer: 'active layer',
+      eraserSize: 'eraser size', eraserSizeValue: 'eraser size value', shortcuts: 'shortcuts', undo: 'undo', redo: 'redo', transformTools: 'transform tools', drawingToolbar: 'drawing toolbar',
+      brush: 'brush', brushN: 'brush {n}', again: '{tool} · choose again for settings', eraser: 'eraser', fill: 'fill', fillTitle: 'fill an area with the brush color', eyedropper: 'eyedropper',
+      eyedropperTitle: 'eyedropper · touch the canvas, then lift to give that color to the brush', reference: 'reference', referenceTitle: 'reference images · show or hide', lasso: 'lasso', transform: 'transform',
+      view: 'view', viewTitle: 'zoom and pan', clear: 'clear', deselect: 'deselect', zoomOut: 'zoom out', zoomIn: 'zoom in', pan: 'pan', fit: 'fit canvas', brushSettings: 'brush settings', eraserSettings: 'eraser settings' },
+    vi: { filled: 'đã tô.', noFill: 'không có gì để tô ở đó.', noSelection: 'chưa chọn gì.', picked: 'đã lấy màu {color}.', noPick: 'không có màu để lấy ở đó.', empty: 'khung vẽ đang trống.',
+      penSize: 'cỡ bút', penSizeValue: 'giá trị cỡ bút', opacity: 'độ đậm', opacityValue: 'giá trị độ đậm của cọ', opacityLabel: 'độ đậm của cọ', samples: 'ống hút màu lấy từ', allLayers: 'mọi lớp', activeLayer: 'lớp đang dùng',
+      eraserSize: 'cỡ tẩy', eraserSizeValue: 'giá trị cỡ tẩy', shortcuts: 'phím tắt', undo: 'hoàn tác', redo: 'làm lại', transformTools: 'công cụ biến đổi', drawingToolbar: 'thanh công cụ vẽ',
+      brush: 'cọ', brushN: 'cọ {n}', again: '{tool} · chọn lần nữa để cài đặt', eraser: 'tẩy', fill: 'tô màu', fillTitle: 'tô một vùng bằng màu của cọ', eyedropper: 'ống hút màu',
+      eyedropperTitle: 'ống hút màu · chạm vào khung vẽ rồi nhấc lên để lấy màu đó cho cọ', reference: 'ảnh tham khảo', referenceTitle: 'ảnh tham khảo · hiện hoặc ẩn', lasso: 'chọn tự do', transform: 'biến đổi',
+      view: 'xem', viewTitle: 'thu phóng và kéo', clear: 'xóa', deselect: 'bỏ chọn', zoomOut: 'thu nhỏ', zoomIn: 'phóng to', pan: 'kéo', fit: 'vừa khung vẽ', brushSettings: 'cài đặt cọ', eraserSettings: 'cài đặt tẩy' },
+    zh: { filled: '已填充。', noFill: '那里没有可填充的区域。', noSelection: '没有选中任何内容。', picked: '已取色 {color}。', noPick: '那里没有可取的颜色。', empty: '画布是空的。',
+      penSize: '笔刷大小', penSizeValue: '笔刷大小数值', opacity: '不透明度', opacityValue: '笔刷不透明度数值', opacityLabel: '笔刷不透明度', samples: '吸管取样', allLayers: '所有图层', activeLayer: '当前图层',
+      eraserSize: '橡皮大小', eraserSizeValue: '橡皮大小数值', shortcuts: '快捷键', undo: '撤销', redo: '重做', transformTools: '变换工具', drawingToolbar: '绘画工具栏',
+      brush: '笔刷', brushN: '笔刷 {n}', again: '{tool} · 再选一次打开设置', eraser: '橡皮', fill: '填充', fillTitle: '用笔刷颜色填充一个区域', eyedropper: '吸管',
+      eyedropperTitle: '吸管 · 按住画布，松开时把那个颜色给笔刷', reference: '参考图', referenceTitle: '参考图 · 显示或隐藏', lasso: '套索', transform: '变换',
+      view: '视图', viewTitle: '缩放和平移', clear: '清除', deselect: '取消选择', zoomOut: '缩小', zoomIn: '放大', pan: '平移', fit: '适应画布', brushSettings: '笔刷设置', eraserSettings: '橡皮设置' },
+    'zh-Hant': { filled: '已填充。', noFill: '那裡沒有可填充的區域。', noSelection: '沒有選取任何內容。', picked: '已取色 {color}。', noPick: '那裡沒有可取的顏色。', empty: '畫布是空的。',
+      penSize: '筆刷大小', penSizeValue: '筆刷大小數值', opacity: '不透明度', opacityValue: '筆刷不透明度數值', opacityLabel: '筆刷不透明度', samples: '滴管取樣', allLayers: '所有圖層', activeLayer: '目前圖層',
+      eraserSize: '橡皮擦大小', eraserSizeValue: '橡皮擦大小數值', shortcuts: '快捷鍵', undo: '復原', redo: '重做', transformTools: '變形工具', drawingToolbar: '繪畫工具列',
+      brush: '筆刷', brushN: '筆刷 {n}', again: '{tool} · 再選一次開啟設定', eraser: '橡皮擦', fill: '填充', fillTitle: '用筆刷顏色填充一個區域', eyedropper: '滴管',
+      eyedropperTitle: '滴管 · 按住畫布，放開時把那個顏色給筆刷', reference: '參考圖', referenceTitle: '參考圖 · 顯示或隱藏', lasso: '套索', transform: '變形',
+      view: '檢視', viewTitle: '縮放和平移', clear: '清除', deselect: '取消選取', zoomOut: '縮小', zoomIn: '放大', pan: '平移', fit: '符合畫布', brushSettings: '筆刷設定', eraserSettings: '橡皮擦設定' }
+  }));
   let trace = $state.raw<[number, number][]>([]);
   let space = false, shift = false;
   let panTool = $state(false), transformTool = $state(false), fillTool = $state(false);
@@ -144,8 +170,8 @@
       const p = view.toDocument(point.x, point.y);
       if (current.kind === 'paint') { editor.strokeTo(p[0], p[1], point.pressure, shift); editor.endStroke(); }
       else if (current.kind === 'pick') { const color = sampleAt(p); stopPick(); finishPick(color); }
-      else if (current.kind === 'fill') { notice = fillAt(editor, ...current.origin) ? 'filled.' : 'nothing to fill there.'; redraw(); }
-      else if (current.kind === 'lasso') { editor.lasso(trace); trace = []; if (!editor.selection) notice = 'nothing selected.'; }
+      else if (current.kind === 'fill') { notice = fillAt(editor, ...current.origin) ? t.filled : t.noFill; redraw(); }
+      else if (current.kind === 'lasso') { editor.lasso(trace); trace = []; if (!editor.selection) notice = t.noSelection; }
       else if (current.kind === 'quad') dragQuad(current, p);
       else { resizeBox(current, p); editor.commitTransform(); }
     },
@@ -250,8 +276,8 @@
   function finishPick(color: string | undefined) {
     const target = picking?.target ?? 'brush';
     picking = undefined;
-    if (color) { setPaletteColor(color); notice = `picked ${color}.`; }
-    else notice = 'nothing to pick there.';
+    if (color) { setPaletteColor(color); notice = say(t.picked, { color }); }
+    else notice = t.noPick;
     fillTool = target === 'fill';
     if (editor.state.tool !== 'brush') editor.setState({ tool: 'brush' });
     syncInputOptions();
@@ -273,7 +299,7 @@
     if (next === 'transform') {
       if (transformTool) return;
       panTool = false;
-      if (!editor.beginTransformSession(false)) { notice = 'the canvas is empty.'; return; }
+      if (!editor.beginTransformSession(false)) { notice = t.empty; return; }
       fillTool = false; transformTool = true; notice = ''; redraw(); return;
     }
     finishTransform();
@@ -480,20 +506,20 @@
   <!-- size and opacity · palette and recent · color setter · brush types · (indented) configure -->
   <div class="tool-stream">
     {#if kind === 'brush'}
-      <span class="pair"><span class="stream-label">pen size</span><NumberBox resizePause autoSelectAllContent bind:value={penSize} min={1} max={300} step={1} width="4ch" label="pen size value" /></span>
-      <HorizontalSlider glide terminal bind:value={penSize} min={1} max={300} step={1} speed={40} label="pen size" />
-      <span class="pair"><span class="stream-label">opacity</span><NumberBox resizePause autoSelectAllContent bind:value={penOpacity} min={1} max={100} step={1} width="4ch" label="brush opacity value" format={(value) => `${value}%`} parse={(text) => parse_number(text, '%')} /></span>
-      <HorizontalSlider glide terminal bind:value={penOpacity} min={1} max={100} step={1} speed={50} label="brush opacity" />
+      <span class="pair"><span class="stream-label">{t.penSize}</span><NumberBox resizePause autoSelectAllContent bind:value={penSize} min={1} max={300} step={1} width="4ch" label={t.penSizeValue} /></span>
+      <HorizontalSlider glide terminal bind:value={penSize} min={1} max={300} step={1} speed={40} label={t.penSize} />
+      <span class="pair"><span class="stream-label">{t.opacity}</span><NumberBox resizePause autoSelectAllContent bind:value={penOpacity} min={1} max={100} step={1} width="4ch" label={t.opacityValue} format={(value) => `${value}%`} parse={(text) => parse_number(text, '%')} /></span>
+      <HorizontalSlider glide terminal bind:value={penOpacity} min={1} max={100} step={1} speed={50} label={t.opacityLabel} />
       <span class="stream-break" aria-hidden="true"></span>
       <ColorPalette glide palette={paletteColors} selected={selectedPalette} recent={recentColors} onselect={selectPalette} onset={setPaletteColor} />
       <!-- The brush and fill share the eyedropper and where it samples. -->
       <span class="stream-break" aria-hidden="true"></span>
-      <span class="stream-label">eyedropper samples</span>
-      <Control glide onclick={() => editor.setState({ eyedropper: undefined })} aria-pressed={eyedropperSource === 'all'}>all layers</Control>
-      <Control glide onclick={() => editor.setState({ eyedropper: 'layer' })} aria-pressed={eyedropperSource === 'layer'}>active layer</Control>
+      <span class="stream-label">{t.samples}</span>
+      <Control glide onclick={() => editor.setState({ eyedropper: undefined })} aria-pressed={eyedropperSource === 'all'}>{t.allLayers}</Control>
+      <Control glide onclick={() => editor.setState({ eyedropper: 'layer' })} aria-pressed={eyedropperSource === 'layer'}>{t.activeLayer}</Control>
     {:else}
-      <span class="pair"><span class="stream-label">eraser size</span><NumberBox resizePause autoSelectAllContent bind:value={eraserSize} min={1} max={500} step={1} width="4ch" label="eraser size value" /></span>
-      <HorizontalSlider glide terminal bind:value={eraserSize} min={1} max={500} step={1} speed={60} label="eraser size" />
+      <span class="pair"><span class="stream-label">{t.eraserSize}</span><NumberBox resizePause autoSelectAllContent bind:value={eraserSize} min={1} max={500} step={1} width="4ch" label={t.eraserSizeValue} /></span>
+      <HorizontalSlider glide terminal bind:value={eraserSize} min={1} max={500} step={1} speed={60} label={t.eraserSize} />
     {/if}
     <span class="stream-break" aria-hidden="true"></span>
     <BrushTypes {kind} types={brushTypes(kind)} current={reference ?? brushTypes(kind).find((type) => type.name === shortName(current.name))?.reference}
@@ -505,15 +531,15 @@
 <!-- Keyflow takes the keys, so the browser does not act on them too. The sheet shows only while the modifier is held. -->
 <HoldLayer keys="mod" on_pressed_down={() => snapKey.down()} on_pressed_up={(event) => snapKey.up(event.cancelled)}>
   {#snippet children(held)}
-    <section class="sheet" class:held aria-label="shortcuts" aria-hidden={!held}>
-      <StaticButton keys="z" on_close={undo}>undo</StaticButton>
-      <HoldLayer keys="shift"><StaticButton keys="z" on_close={redo}>redo</StaticButton></HoldLayer>
+    <section class="sheet" class:held aria-label={t.shortcuts} aria-hidden={!held}>
+      <StaticButton keys="z" on_close={undo}>{t.undo}</StaticButton>
+      <HoldLayer keys="shift"><StaticButton keys="z" on_close={redo}>{t.redo}</StaticButton></HoldLayer>
     </section>
   {/snippet}
 </HoldLayer>
 <div class="sketch">
   <div class="drawing-bar">
-    <div class="drawing-tools" role="group" aria-label={transformTool ? 'transform tools' : 'drawing toolbar'}>
+    <div class="drawing-tools" role="group" aria-label={transformTool ? t.transformTools : t.drawingToolbar}>
       {#if transformTool}
       <TransformTools {angle} onturn={(to) => reshape((quad) => turnQuad(quad, to))} onsize={(axis, steps) => reshape((quad, from) => growQuad(from, quad, axis, steps, snaps))}
         onmove={(right, down) => reshape((quad) => nudgeQuad(quad, right, down, snaps))} snap={snaps} onsnap={() => { snapping = !snapping; }}
@@ -524,46 +550,46 @@
       {@render steady?.()}
       {#each slots.slice(0, slotCount) as slot, index (index)}
         {@const slotColor = paletteColors[slot.palette ?? index] ?? slot.color}
-        <Control glide onclick={() => chooseSlot(index)} aria-pressed={tool === 'brush' && activeSlot === index} aria-label={slotCount > 1 ? `brush ${index + 1}` : 'brush'}
-          title={`${slotCount > 1 ? `brush ${index + 1}` : 'brush'} · choose again for settings`}><SlotIcon color={slotColor} /></Control>
+        <Control glide onclick={() => chooseSlot(index)} aria-pressed={tool === 'brush' && activeSlot === index} aria-label={slotCount > 1 ? say(t.brushN, { n: index + 1 }) : t.brush}
+          title={say(t.again, { tool: slotCount > 1 ? say(t.brushN, { n: index + 1 }) : t.brush })}><SlotIcon color={slotColor} /></Control>
       {/each}
-      <Control glide onclick={() => { void chooseTool('eraser'); }} aria-pressed={tool === 'eraser'} aria-label="eraser" title="eraser · choose again for settings"><ToolIcon name="eraser" /></Control>
-      <Control onclick={() => { void chooseTool('fill'); }} aria-pressed={tool === 'fill'} aria-label="fill" title="fill an area with the brush color"><ToolIcon name="fill" /></Control>
+      <Control glide onclick={() => { void chooseTool('eraser'); }} aria-pressed={tool === 'eraser'} aria-label={t.eraser} title={say(t.again, { tool: t.eraser })}><ToolIcon name="eraser" /></Control>
+      <Control onclick={() => { void chooseTool('fill'); }} aria-pressed={tool === 'fill'} aria-label={t.fill} title={t.fillTitle}><ToolIcon name="fill" /></Control>
       <!-- While sampling, the eyedropper is a color preview, not a control. -->
-      <Control onclick={() => { void chooseTool('eyedropper'); }} aria-pressed={!!picking} aria-label="eyedropper"
-        class={picking?.down ? 'eyedropper-control sampling' : 'eyedropper-control'} title="eyedropper · touch the canvas, then lift to give that color to the brush"><EyedropperIcon color={eyedropperColor} /></Control>
+      <Control onclick={() => { void chooseTool('eyedropper'); }} aria-pressed={!!picking} aria-label={t.eyedropper}
+        class={picking?.down ? 'eyedropper-control sampling' : 'eyedropper-control'} title={t.eyedropperTitle}><EyedropperIcon color={eyedropperColor} /></Control>
       <!-- Reference panes float over the drawing; this shows or hides them all. -->
-      <Control onclick={() => referenceTool?.toggle()} aria-pressed={!!referencesShown} aria-label="reference"
-        title="reference images · show or hide"><ReferenceIcon /></Control>
-      <Control onclick={() => { void chooseTool('lasso'); }} aria-pressed={tool === 'lasso'} aria-label="lasso"><ToolIcon name="lasso" /></Control>
-      <Control onclick={() => { void chooseTool('transform'); }} aria-pressed={tool === 'transform'} aria-label="transform"><ToolIcon name="transform" /></Control>
-      <Control bare onclick={undo} disabled={!canUndo || locked} aria-label="undo"><ToolIcon name="undo" /></Control>
-      <Control bare onclick={redo} disabled={!canRedo || locked} aria-label="redo"><ToolIcon name="redo" /></Control>
-      <Control onclick={() => { void viewMenu?.enter(); }} aria-label="view" title="zoom and pan"><ToolIcon name="settings" /></Control>
+      <Control onclick={() => referenceTool?.toggle()} aria-pressed={!!referencesShown} aria-label={t.reference}
+        title={t.referenceTitle}><ReferenceIcon /></Control>
+      <Control onclick={() => { void chooseTool('lasso'); }} aria-pressed={tool === 'lasso'} aria-label={t.lasso}><ToolIcon name="lasso" /></Control>
+      <Control onclick={() => { void chooseTool('transform'); }} aria-pressed={tool === 'transform'} aria-label={t.transform}><ToolIcon name="transform" /></Control>
+      <Control bare onclick={undo} disabled={!canUndo || locked} aria-label={t.undo}><ToolIcon name="undo" /></Control>
+      <Control bare onclick={redo} disabled={!canRedo || locked} aria-label={t.redo}><ToolIcon name="redo" /></Control>
+      <Control onclick={() => { void viewMenu?.enter(); }} aria-label={t.view} title={t.viewTitle}><ToolIcon name="settings" /></Control>
       {@render trailing?.()}
       <!-- Contextual controls come last so they never move the shortcuts of the permanent tools. -->
       {#if selection && !locked}
-        <Control onclick={clearSelection}>clear</Control><Control onclick={() => editor.deselect()}>deselect</Control>
+        <Control onclick={clearSelection}>{t.clear}</Control><Control onclick={() => editor.deselect()}>{t.deselect}</Control>
       {/if}
       {/if}
       <span class="visually-hidden" role="status">{notice}</span>
     </div>
 
-    <ToolPane label="view" bind:this={viewMenu}>
+    <ToolPane label={t.view} bind:this={viewMenu}>
       {#snippet children()}
         <div class="tool-stream">
-          <Control onclick={() => zoomBy(1 / 1.25)}>zoom out</Control>
-          <Control onclick={() => zoomBy(1.25)}>zoom in</Control>
-          <Control onclick={() => { void chooseTool('pan'); viewMenu?.exit(); }} aria-pressed={panTool}>pan</Control>
-          <Control onclick={fit}>fit canvas</Control>
+          <Control onclick={() => zoomBy(1 / 1.25)}>{t.zoomOut}</Control>
+          <Control onclick={() => zoomBy(1.25)}>{t.zoomIn}</Control>
+          <Control onclick={() => { void chooseTool('pan'); viewMenu?.exit(); }} aria-pressed={panTool}>{t.pan}</Control>
+          <Control onclick={fit}>{t.fit}</Control>
           <span class="stream-label">{editor.width} × {editor.height} px · {zoomText}</span>
         </div>
       {/snippet}
     </ToolPane>
-    <ToolPane persistent label="brush settings" bind:this={brushMenu}>
+    <ToolPane persistent label={t.brushSettings} bind:this={brushMenu}>
       {#snippet children()}{@render brushPanel('brush')}{/snippet}
     </ToolPane>
-    <ToolPane persistent label="eraser settings" bind:this={eraserMenu}>
+    <ToolPane persistent label={t.eraserSettings} bind:this={eraserMenu}>
       {#snippet children()}{@render brushPanel('eraser')}{/snippet}
     </ToolPane>
   </div>

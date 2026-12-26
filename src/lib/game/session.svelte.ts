@@ -11,6 +11,8 @@ import { roundKind, roundSeconds, seatFor, streamFor, teamsOf, totalRounds } fro
 import { pickQuestions } from './questions';
 import { DEFAULT_SETTINGS, PRESETS, entryKey, parseKey, type ChatLine, type Drawing, type Entry, type NoteEvent, type HostMessage, type PeerMessage, type Settings, type Shared, type VoteCategory, type Winner, type Phase, type WolfSelf } from './types';
 import { HUNT_MS, MAX_NOTE, NEWS_MS, ROLES, deal, isRole, plurality, winnerOf, type RoleId } from './werewolf';
+import { someoneWhoLeft, type Notice } from './notices';
+import type { Text } from '@legitminh/keyflow';
 import { MAX_IMAGE } from './images';
 import { chars, distance } from './words';
 import { answerKey, isTurnGame, pickAnswers } from './lists';
@@ -38,11 +40,15 @@ const END_ROUND_MS = 2500;
 const WOLF_PHASES = new Set<Phase['name']>(['night', 'dawn', 'day', 'verdict', 'hunt', 'wolfEnd']);
 export const isWolfPhase = (phase: Phase) => WOLF_PHASES.has(phase.name);
 
-const ERRORS: Record<string, string> = {
-  'no-lobby': 'no open lobby right now. host one?',
-  'not-found': 'no lobby with that code.',
-  'in-game': 'that lobby is in a game. try again when it ends.',
-  full: 'that lobby is full.'
+const ERRORS: Record<string, Text> = {
+  'no-lobby': { en: 'no open lobby right now. host one?', vi: 'hiện không có phòng nào đang mở. bạn mở một phòng nhé?', zh: '现在没有开放的房间。要不要开一个？', 'zh-Hant': '現在沒有開放的房間。要不要開一個？' },
+  'not-found': { en: 'no lobby with that code.', vi: 'không có phòng nào với mã đó.', zh: '没有这个代码的房间。', 'zh-Hant': '沒有這個代碼的房間。' },
+  'in-game': { en: 'that lobby is in a game. try again when it ends.', vi: 'phòng đó đang chơi. hãy thử lại khi ván kết thúc.', zh: '那个房间正在游戏中，结束后再试。', 'zh-Hant': '那個房間正在遊戲中，結束後再試。' },
+  full: { en: 'that lobby is full.', vi: 'phòng đó đã đầy.', zh: '那个房间已满。', 'zh-Hant': '那個房間已滿。' },
+  replaced: { en: 'this lobby was opened in another tab.', vi: 'phòng này đã được mở ở một thẻ khác.', zh: '这个房间已在另一个标签页中打开。', 'zh-Hant': '這個房間已在另一個分頁中開啟。' },
+  lost: { en: 'lost the connection to the matchmaking server.', vi: 'mất kết nối với máy chủ ghép phòng.', zh: '与匹配服务器的连接已断开。', 'zh-Hant': '與配對伺服器的連線已中斷。' },
+  unreachable: { en: 'could not connect to the host. a strict network (school, work, mobile) may block direct connections.', vi: 'không kết nối được với chủ phòng. mạng bị kiểm soát chặt (trường học, công ty, di động) có thể chặn kết nối trực tiếp.', zh: '无法连接到房主。严格的网络（学校、公司、移动网络）可能会阻止直接连接。', 'zh-Hant': '無法連線到房主。嚴格的網路（學校、公司、行動網路）可能會阻擋直接連線。' },
+  unknown: { en: 'something went wrong.', vi: 'đã xảy ra lỗi.', zh: '出了点问题。', 'zh-Hant': '出了點問題。' }
 };
 
 function savedSettings(): Settings {
@@ -51,7 +57,8 @@ function savedSettings(): Settings {
 
 export class Session {
   status = $state<'idle' | 'connecting' | 'joined'>('idle');
-  error = $state('');
+  /** Why the lobby closed or could not open, read in the player's language. */
+  error = $state<Text | string>('');
   selfId = $state('');
   shared = $state<Shared | null>(null);
   streams = $state.raw<(Entry | null)[][]>([]);
@@ -68,7 +75,7 @@ export class Session {
   choices = $state<{ turn: number; words: string[] }>();
   word = $state<{ turn: number; word: string }>();
   /** Host only: game types players suggested in the lobby, newest last; each fades after a while. */
-  suggestions = $state.raw<{ id: number; from: string; name: string; preset: string; label: string }[]>([]);
+  suggestions = $state.raw<{ id: number; from: string; name: string; preset: string }[]>([]);
   private suggestionSeq = 0;
   /** Host only: the current turn's secret, and words already played this game. */
   private secret?: { turn: number; words: string[]; word: string; reveal: number[]; notes: NoteEvent[] };
@@ -125,9 +132,9 @@ export class Session {
     signal.onmessage = (message) => { if (this.signal === signal) this.onServer(message); };
     signal.onclose = (code) => {
       if (this.signal !== signal) return;
-      if (code === REPLACED) { this.currentSeat = undefined; this.fail('this lobby was opened in another tab.'); }
+      if (code === REPLACED) { this.currentSeat = undefined; this.fail(ERRORS.replaced); }
       else if (this.status === 'joined' && this.currentSeat) void this.reconnect(signal, this.currentSeat);
-      else this.fail('lost the connection to the matchmaking server.');
+      else this.fail(ERRORS.lost);
     };
     return signal;
   }
@@ -161,7 +168,7 @@ export class Session {
       try { resumed = await next.connect(seat, true); }
       catch {
         if (this.signal !== old) return;
-        if (Date.now() > until) { this.fail('lost the connection to the matchmaking server.'); return; }
+        if (Date.now() > until) { this.fail(ERRORS.lost); return; }
         await new Promise((resolve) => setTimeout(resolve, RECONNECT_EVERY));
         continue;
       }
@@ -177,7 +184,7 @@ export class Session {
     this.status = 'idle';
   }
 
-  private fail(message: string) { this.reset(); this.status = 'idle'; this.error = message; }
+  private fail(message: Text | string) { this.reset(); this.status = 'idle'; this.error = message; }
 
   private reset() {
     clearTimeout(this.timer); clearTimeout(this.connectTimer); clearTimeout(this.hintTimer);
@@ -194,7 +201,7 @@ export class Session {
   // ------------------------------------------------------------------ server messages
   private onServer(message: ServerMessage) {
     switch (message.t) {
-      case 'error': this.fail(ERRORS[message.code] ?? 'something went wrong.'); break;
+      case 'error': this.fail(ERRORS[message.code] ?? ERRORS.unknown); break;
       case 'joined':
         this.status = 'joined';
         this.code = message.code;
@@ -283,7 +290,7 @@ export class Session {
     this.peers.clear();
     clearTimeout(this.connectTimer);
     this.signal?.send({ t: 'signal', to: hostId, data: { reset: true } });
-    this.connectTimer = setTimeout(() => { if (!this.linked) this.fail('could not connect to the host. a strict network (school, work, mobile) may block direct connections.'); }, CONNECT_TIMEOUT);
+    this.connectTimer = setTimeout(() => { if (!this.linked) this.fail(ERRORS.unreachable); }, CONNECT_TIMEOUT);
     void Peer.create(hostId, false, (out) => this.signal?.send({ t: 'signal', to: hostId, data: out }), true).then((peer) => {
       if (!this.signal || attempt !== this.attempt) { peer.close(); return; }
       this.peers.set(hostId, peer);
@@ -482,7 +489,7 @@ export class Session {
         const phase = shared.phase, target = String(message.target ?? '');
         if (phase.name !== 'hunt' || phase.hunter !== from || target === from || !this.alive(target)) return;
         const role = this.kill(target);
-        shared.wolf!.news = [...shared.wolf!.news, `the hunter shot ${this.nameOf(target)}. they were ${article(role)}.`];
+        shared.wolf!.news = [...shared.wolf!.news, { id: 'hunterShot', name: this.player(target)?.name, role }];
         this.say(shared.wolf!.news.at(-1)!);
         // A hunter shot by a hunter shoots too.
         if (role === 'hunter' && this.player(target)) this.startHunt(target, phase.next, phase.round);
@@ -513,8 +520,8 @@ export class Session {
         const preset = PRESETS.find((item) => item.id === message.preset);
         if (!preset || from === shared.hostId || shared.phase.name !== 'lobby') return;
         // One suggestion per player on screen: a new one replaces theirs.
-        const id = ++this.suggestionSeq, name = this.player(from)?.name ?? 'a player';
-        this.suggestions = [...this.suggestions.filter((item) => item.from !== from), { id, from, name, preset: preset.id, label: preset.label }].slice(-4);
+        const id = ++this.suggestionSeq, name = this.player(from)?.name ?? '';
+        this.suggestions = [...this.suggestions.filter((item) => item.from !== from), { id, from, name, preset: preset.id }].slice(-4);
         setTimeout(() => { this.suggestions = this.suggestions.filter((item) => item.id !== id); }, SUGGESTION_MS);
         break;
       }
@@ -565,13 +572,13 @@ export class Session {
     this.wolfNotes = notes;
   }
   alive(id: string) { const wolf = this.shared?.wolf; return !!wolf && !!this.shared?.order.includes(id) && !wolf.dead.includes(id) && !!this.player(id); }
-  nameOf(id: string) { return this.player(id)?.name ?? 'someone who left'; }
+  nameOf(id: string) { return this.player(id)?.name ?? someoneWhoLeft(); }
 
   /** A seat's name: the player, or the team's names. */
   seatName(seat: number, fallback?: string) {
     const ids = this.shared?.seats?.[seat] ?? (fallback ? [fallback] : []);
-    const names = ids.map((id) => this.player(id)?.name ?? this.streams.flat().find((entry) => entry?.author === id)?.authorName ?? 'someone who left');
-    return names.join(' & ') || 'someone who left';
+    const names = ids.map((id) => this.player(id)?.name ?? this.streams.flat().find((entry) => entry?.author === id)?.authorName ?? someoneWhoLeft());
+    return names.join(' & ') || someoneWhoLeft();
   }
 
   // ------------------------------------------------------------------ host actions
@@ -787,7 +794,7 @@ export class Session {
     shared.phase = { name: 'draw', turn: phase.turn, total: phase.total, artist: phase.artist, start: now, deadline: now + settings.drawSeconds * 1000,
       hint: { length: settings.showLength ? chars(word).length : undefined, shown: [] } };
     this.sendTo(phase.artist, { t: 'word', turn: phase.turn, word });
-    this.say(`${this.player(phase.artist)?.name ?? 'someone'} is ${settings.type === 'songs' ? 'playing' : 'drawing'}.`);
+    this.say({ id: settings.type === 'songs' ? 'playing' : 'drawing', name: this.player(phase.artist)?.name });
     this.publish(); this.schedule(); this.scheduleHint();
   }
 
@@ -832,12 +839,12 @@ export class Session {
       scores[from] = (scores[from] ?? 0) + points;
       const guessers = Math.max(1, shared.players.filter((player) => player.id !== phase.artist).length);
       scores[phase.artist] = (scores[phase.artist] ?? 0) + Math.round(points / guessers);
-      this.post({ from, name, text: `${name} guessed the ${type === 'songs' ? 'song' : 'word'}!`, kind: 'correct' });
+      this.post({ from, name, text: '', notice: { id: type === 'songs' ? 'guessedSong' : 'guessedWord', name }, kind: 'correct' });
       this.publish(); this.checkProgress();
       return;
     }
     this.post({ from, name, text, kind: 'chat' });
-    if (answer.length >= 4 && distance(attempt, answer) === 1) this.post({ from, name, text: `“${text}” is close!`, kind: 'close' });
+    if (answer.length >= 4 && distance(attempt, answer) === 1) this.post({ from, name, text: '', notice: { id: 'close', word: text }, kind: 'close' });
   }
 
   /** Deliver a chat line to whoever may see it. */
@@ -849,7 +856,7 @@ export class Session {
       this.sendTo(player.id, { t: 'chat', line: full });
     }
   }
-  private say(text: string) { this.post({ from: '', name: '', text, kind: 'system' }); }
+  private say(notice: Notice) { this.post({ from: '', name: '', text: '', notice, kind: 'system' }); }
 
   private endTurn(word: string) {
     const shared = this.shared!, phase = shared.phase;
@@ -859,12 +866,12 @@ export class Session {
     const songs = shared.settings.type === 'songs';
     // A song's performance goes to the gallery, for replays (a drawing comes from the artist instead).
     if (songs && word && phase.name === 'draw' && this.secret?.turn === phase.turn && !this.gallery.some((item) => item.turn === phase.turn)) {
-      const drawing: Drawing = { turn: phase.turn, word, author: phase.artist, authorName: this.player(phase.artist)?.name ?? 'someone who left', notes: [...this.secret.notes] };
+      const drawing: Drawing = { turn: phase.turn, word, author: phase.artist, authorName: this.player(phase.artist)?.name ?? '', notes: [...this.secret.notes] };
       this.gallery = [...this.gallery, drawing];
       this.broadcast({ t: 'gallery', drawings: [drawing] });
     }
     shared.phase = { name: 'turnEnd', turn: phase.turn, total: phase.total, artist: phase.artist, word, deadline: Date.now() + TURN_END_MS };
-    this.say(word ? `the ${songs ? 'song' : 'word'} was “${word}”.` : 'the turn was skipped.');
+    this.say(word ? { id: songs ? 'songWas' : 'wordWas', word } : { id: 'skipped' });
     this.publish(); this.schedule();
   }
 
@@ -940,7 +947,7 @@ export class Session {
     // Priests learn whom they can't bless again.
     for (const id of this.living()) if (this.roleOf(id) === 'priest') this.sendRoles(id);
     this.sendWolfPicks();
-    this.say(`night ${night} falls. everyone sleeps.`);
+    this.say({ id: 'nightFalls', n: night });
     this.publish(); this.schedule();
   }
 
@@ -977,9 +984,9 @@ export class Session {
     const victim = plurality(this.wolvesAlive().map((id) => secret.picks[id] ?? ''), 'random');
     const blessed = new Set(living.filter((id) => this.roleOf(id) === 'priest' && secret.picks[id]).map((id) => secret.picks[id]));
     for (const id of living) if (this.roleOf(id) === 'priest') { if (secret.picks[id]) secret.lastBlessed[id] = secret.picks[id]; else delete secret.lastBlessed[id]; }
-    const news: string[] = [], died = victim && this.alive(victim) && !blessed.has(victim) ? victim : undefined;
-    if (died) news.push(`${this.nameOf(died)} was killed in the night. they were ${article(this.kill(died))}.`);
-    else news.push(victim && blessed.has(victim) ? 'the werewolves struck, but their victim was saved.' : 'nobody died in the night.');
+    const news: Notice[] = [], died = victim && this.alive(victim) && !blessed.has(victim) ? victim : undefined;
+    if (died) { const name = this.player(died)?.name; news.push({ id: 'killed', name, role: this.kill(died) }); }
+    else news.push({ id: victim && blessed.has(victim) ? 'saved' : 'quietNight' });
     shared.wolf!.news = news;
     for (const line of news) this.say(line);
     shared.phase = { name: 'dawn', night: phase.night, deadline: Date.now() + NEWS_MS, died };
@@ -999,7 +1006,7 @@ export class Session {
   private startHunt(hunter: string, next: 'day' | 'night', round: number) {
     const shared = this.shared!;
     shared.phase = { name: 'hunt', hunter, next, round, deadline: Date.now() + HUNT_MS };
-    this.say(`${this.nameOf(hunter)} was the hunter and takes aim…`);
+    this.say({ id: 'takesAim', name: this.player(hunter)?.name });
     this.publish(); this.schedule();
   }
 
@@ -1012,7 +1019,7 @@ export class Session {
     const shared = this.shared!;
     shared.wolf!.votes = {};
     shared.phase = { name: 'day', day, deadline: Date.now() + shared.settings.daySeconds * 1000 };
-    this.say(`day ${day}: talk it over and vote.`);
+    this.say({ id: 'day', n: day });
     this.publish(); this.schedule();
   }
 
@@ -1031,7 +1038,7 @@ export class Session {
     if (phase.name !== 'day') return;
     const living = new Set(this.living());
     const out = plurality(Object.entries(wolf.votes).filter(([voter, target]) => living.has(voter) && living.has(target)).map(([, target]) => target), 'none');
-    wolf.news = out ? [`the village voted out ${this.nameOf(out)}. they were ${article(this.kill(out))}.`] : [Object.keys(wolf.votes).length ? 'the vote was tied. nobody was voted out.' : 'nobody voted. nobody was voted out.'];
+    wolf.news = out ? [{ id: 'votedOut', name: this.player(out)?.name, role: this.kill(out) }] : [{ id: Object.keys(wolf.votes).length ? 'tied' : 'noVotes' }];
     for (const line of wolf.news) this.say(line);
     shared.phase = { name: 'verdict', day: phase.day, deadline: Date.now() + NEWS_MS, died: out || undefined };
     this.publish(); this.schedule();
@@ -1052,7 +1059,7 @@ export class Session {
     if (!winner) return false;
     clearTimeout(this.timer);
     shared.wolf!.revealed = { ...secret.roles }; shared.wolf!.votes = {};
-    shared.wolf!.news = [winner === 'village' ? 'every werewolf is dead. the village wins!' : 'the werewolves outnumber the village. the werewolves win!'];
+    shared.wolf!.news = [{ id: winner === 'village' ? 'villageWins' : 'wolvesWin' }];
     this.say(shared.wolf!.news[0]);
     shared.phase = { name: 'wolfEnd', winner };
     this.publish();
@@ -1092,7 +1099,5 @@ export class Session {
   }
 }
 
-/** "a seer", "an …". */
-const article = (role: RoleId) => `${/^[aeiou]/.test(ROLES[role].label) ? 'an' : 'a'} ${ROLES[role].label}`;
 
 export const session = new Session();

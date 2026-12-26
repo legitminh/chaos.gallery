@@ -11,7 +11,7 @@
 </script>
 
 <script lang="ts">
-  import { SubKeyframe } from '@legitminh/keyflow';
+  import { SubKeyframe, localized, say } from '@legitminh/keyflow';
   import Control from './Control.svelte';
   import ColorWheel from './ColorWheel.svelte';
 
@@ -47,22 +47,28 @@
     const match = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(color);
     return match ? '#' + match.slice(1, 4).map((channel) => Math.min(255, Number(channel)).toString(16).padStart(2, '0')).join('') : color;
   };
+  const t = $derived(localized({
+    en: { palette: 'palette', slot: 'palette slot {n}: {color}', ink: 'ink', recentColors: 'recent colors', recent: 'recent', noRecent: 'no recent colors yet: colors you draw with show here.' },
+    vi: { palette: 'bảng màu', slot: 'ô màu {n}: {color}', ink: 'mực', recentColors: 'màu gần đây', recent: 'gần đây', noRecent: 'chưa có màu gần đây: màu bạn vẽ sẽ hiện ở đây.' },
+    zh: { palette: '调色板', slot: '调色板第 {n} 格：{color}', ink: '墨色', recentColors: '最近使用的颜色', recent: '最近', noRecent: '还没有最近使用的颜色：你画画用过的颜色会显示在这里。' },
+    'zh-Hant': { palette: '調色盤', slot: '調色盤第 {n} 格：{color}', ink: '墨色', recentColors: '最近使用的顏色', recent: '最近', noRecent: '還沒有最近使用的顏色：你畫畫用過的顏色會顯示在這裡。' }
+  }));
   const shown = $derived(toHex(current === undefined || current === ink ? inkPreview : current));
   const recentColors = $derived(recent.filter((color) => color !== current && color !== ink).slice(0, PALETTE_SLOTS));
 </script>
 
-<span class="stream-label">palette</span>
+<span class="stream-label">{t.palette}</span>
 {#each palette as swatch, index (index)}
   <span class="swatch-control" class:chosen={index === selected} class:ink-swatch={swatch === ink} style:--swatch={swatch}>
-    <Control {glide} terminal={glide} onclick={() => onselect(index)} aria-label={`palette slot ${index + 1}: ${swatch === ink ? 'ink' : swatch}`} aria-pressed={index === selected}><span class="swatch" aria-hidden="true"></span></Control>
+    <Control {glide} terminal={glide} onclick={() => onselect(index)} aria-label={say(t.slot, { n: index + 1, color: swatch === ink ? t.ink : swatch })} aria-pressed={index === selected}><span class="swatch" aria-hidden="true"></span></Control>
   </span>
 {/each}
 <!-- A drag frame: press opens the list; hold, slide to a color and release to choose it. -->
-<SubKeyframe presentation="inline" label="recent colors" class="stream-inline recent-colors" {glide}
+<SubKeyframe presentation="inline" label={t.recentColors} class="stream-inline recent-colors" {glide}
   items={recentColors.map((color) => ({ id: color, label: color, glide, terminal: glide, on_select: () => onset(color) }))}>
-  {#snippet triggerContent()}<span class="recent-trigger">recent{#each recentColors.slice(0, 3) as color (color)}<span class="mini" style:background={color} aria-hidden="true"></span>{/each} ▾</span>{/snippet}
+  {#snippet triggerContent()}<span class="recent-trigger">{t.recent}{#each recentColors.slice(0, 3) as color (color)}<span class="mini" style:background={color} aria-hidden="true"></span>{/each} ▾</span>{/snippet}
   {#snippet itemDisplay(item)}<span class="recent-item" title={item.label}><span class="swatch" style:--swatch={item.label} aria-hidden="true"></span><span class="visually-hidden">{item.label}</span></span>{/snippet}
-  {#snippet children()}{#if !recentColors.length}<span class="stream-label">no recent colors yet: colors you draw with show here.</span>{/if}{/snippet}
+  {#snippet children()}{#if !recentColors.length}<span class="stream-label">{t.noRecent}</span>{/if}{/snippet}
 </SubKeyframe>
 <span class="stream-break" aria-hidden="true"></span>
 <ColorWheel value={shown} size={132} {glide} onchange={(color) => onset(color)}

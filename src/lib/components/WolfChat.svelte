@@ -1,11 +1,18 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { LineTextBox } from '@legitminh/keyflow';
+  import { LineTextBox, localized } from '@legitminh/keyflow';
   import Control from '../sketch/Control.svelte';
   import { session } from '../game/session.svelte';
+  import { noticeText } from '../game/notices';
 
   /** Werewolf chat: @ completes player names, mentions are highlighted. Enter sends and keeps typing; Esc leaves the box. */
-  let { disabled = false, placeholder = 'say something' }: { disabled?: boolean; placeholder?: string } = $props();
+  let { disabled = false, placeholder }: { disabled?: boolean; placeholder?: string } = $props();
+  const t = $derived(localized({
+    en: { say: 'say something', chat: 'chat', wolves: 'only werewolves see this', dead: 'only the dead see this', mention: 'mention', tab: 'tab' },
+    vi: { say: 'nói gì đó', chat: 'trò chuyện', wolves: 'chỉ ma sói thấy', dead: 'chỉ người chết thấy', mention: 'nhắc tên', tab: 'tab' },
+    zh: { say: '说点什么', chat: '聊天', wolves: '只有狼人能看到', dead: '只有死者能看到', mention: '提及', tab: 'tab' },
+    'zh-Hant': { say: '說點什麼', chat: '聊天', wolves: '只有狼人能看到', dead: '只有死者能看到', mention: '提及', tab: 'tab' }
+  }));
   let text = $state(''), box = $state<ReturnType<typeof LineTextBox>>(), list = $state<HTMLOListElement>();
   let sending = false;
 
@@ -66,12 +73,12 @@
 </script>
 
 <div class="wolf-chat">
-  <ol class="lines" bind:this={list} aria-live="polite" aria-label="chat">
+  <ol class="lines" bind:this={list} aria-live="polite" aria-label={t.chat}>
     {#each session.chat as line (line.id)}
       <li class={`line ${line.kind}`} class:me={line.kind !== 'system' && mentionsMe(line.text)}>
-        {#if line.kind === 'system'}<span>{line.text}</span>
+        {#if line.kind === 'system'}<span>{line.notice ? noticeText(line.notice) : line.text}</span>
         {:else}
-          {#if line.kind === 'wolf'}<span class="badge" title="only werewolves see this">🐺</span>{:else if line.kind === 'ghost'}<span class="badge" title="only the dead see this">👻</span>{/if}
+          {#if line.kind === 'wolf'}<span class="badge" title={t.wolves}>🐺</span>{:else if line.kind === 'ghost'}<span class="badge" title={t.dead}>👻</span>{/if}
           <strong>{line.name}</strong>
           <span>{#each parts(line.text) as part, i (i)}{#if part.mention}<mark class:me={part.me}>{part.text}</mark>{:else}{part.text}{/if}{/each}</span>
         {/if}
@@ -79,14 +86,14 @@
     {/each}
   </ol>
   {#if suggestions.length}
-    <div class="suggest" aria-label="mention">
+    <div class="suggest" aria-label={t.mention}>
       {#each suggestions as item (item.id)}<Control onclick={() => complete(item.name)}>@{item.name}</Control>{/each}
-      <span class="muted">tab</span>
+      <span class="muted">{t.tab}</span>
     </div>
   {/if}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="entry" onkeydowncapture={keydown}>
-    <LineTextBox bind:this={box} bind:value={text} label="chat" {placeholder} {disabled} maxlength={300} onexit={exit} />
+    <LineTextBox bind:this={box} bind:value={text} label={t.chat} placeholder={placeholder ?? t.say} {disabled} maxlength={300} onexit={exit} />
   </div>
 </div>
 

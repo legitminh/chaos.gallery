@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy, type Snippet } from 'svelte';
+  import { localized } from '@legitminh/keyflow';
   import PianoKeyboard from './PianoKeyboard.svelte';
   import KeyboardMenu from './KeyboardMenu.svelte';
   import { keyboard, setKeyboard } from '../keyboard.svelte';
@@ -45,14 +46,20 @@
   $effect(() => { if (settingsOpen) keys?.releaseAll(); });
   onMount(() => { void prepareAudio(); });
   onDestroy(() => { keys?.releaseAll(); stopAll(); });
+  const t = $derived(localized({
+    en: { play: 'play', loading: 'loading sounds…', failed: 'sounds failed to load' },
+    vi: { play: 'chơi', loading: 'đang tải âm thanh…', failed: 'không tải được âm thanh' },
+    zh: { play: '弹奏', loading: '正在加载声音…', failed: '声音加载失败' },
+    'zh-Hant': { play: '彈奏', loading: '正在載入聲音…', failed: '聲音載入失敗' }
+  }));
 </script>
 
 <div class="song-play">
   <div class="toolbar song-bar">
     {@render leading?.()}
-    <span class="song-line"><span class="muted">play</span> <strong class="title">{title}</strong>{#if composer}<span class="muted composer"> · {composer}</span>{/if}</span>
+    <span class="song-line"><span class="muted">{t.play}</span> <strong class="title">{title}</strong>{#if composer}<span class="muted composer"> · {composer}</span>{/if}</span>
     <KeyboardMenu bind:open={settingsOpen} oninstrument={selectInstrument} />
-    {#if audio.loading}<span class="muted" role="status">loading sounds…</span>{:else if audio.failed}<span class="notice" role="alert">sounds failed to load</span>{/if}
+    {#if audio.loading}<span class="muted" role="status">{t.loading}</span>{:else if audio.failed}<span class="notice" role="alert">{t.failed}</span>{/if}
     <span class="spacer"></span>
     {@render trailing?.()}
   </div>

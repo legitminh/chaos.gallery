@@ -18,7 +18,7 @@
 
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { HorizontalSlider, NumberBox, TextBox, SubKeyframe, begin_resize_pause, get_input_frame, glide as glideAction, glide_enters_circle, type GlidePoint } from '@legitminh/keyflow';
+  import { HorizontalSlider, NumberBox, TextBox, SubKeyframe, localized, say, begin_resize_pause, get_input_frame, glide as glideAction, glide_enters_circle, type GlidePoint } from '@legitminh/keyflow';
   import Control from './Control.svelte';
   let { value, onchange, size = 184, glide = false, ink }: {
     value: string; onchange: (hex: string) => void; size?: number;
@@ -66,6 +66,16 @@
     const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3, s = (L - 0.0894841775 * A - 1.2914855480 * B) ** 3;
     return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s];
   }
+  const t = $derived(localized({
+    en: { wheel: 'color wheel: hue ring and saturation/value triangle', valueText: 'hue {h}, saturation {s}%, value {v}%', schema: 'color schema', useInk: 'use ink color (follows theme)', ink: 'ink', valueOf: '{name} value',
+      hue: 'hue', saturation: 'saturation', value: 'value', red: 'red', green: 'green', blue: 'blue', lightness: 'lightness', chroma: 'chroma', hex: 'hex color' },
+    vi: { wheel: 'vòng màu: vòng sắc độ và tam giác độ bão hòa/độ sáng', valueText: 'sắc độ {h}, độ bão hòa {s}%, độ sáng {v}%', schema: 'hệ màu', useInk: 'dùng màu mực (theo giao diện)', ink: 'mực', valueOf: 'giá trị {name}',
+      hue: 'sắc độ', saturation: 'độ bão hòa', value: 'độ sáng', red: 'đỏ', green: 'lục', blue: 'lam', lightness: 'độ sáng', chroma: 'độ thuần', hex: 'mã màu hex' },
+    zh: { wheel: '色轮：色相环和饱和度/明度三角', valueText: '色相 {h}，饱和度 {s}%，明度 {v}%', schema: '颜色模式', useInk: '使用墨色（跟随主题）', ink: '墨色', valueOf: '{name}数值',
+      hue: '色相', saturation: '饱和度', value: '明度', red: '红', green: '绿', blue: '蓝', lightness: '亮度', chroma: '彩度', hex: '十六进制颜色' },
+    'zh-Hant': { wheel: '色輪：色相環和飽和度/明度三角', valueText: '色相 {h}，飽和度 {s}%，明度 {v}%', schema: '顏色模式', useInk: '使用墨色（跟隨主題）', ink: '墨色', valueOf: '{name}數值',
+      hue: '色相', saturation: '飽和度', value: '明度', red: '紅', green: '綠', blue: '藍', lightness: '亮度', chroma: '彩度', hex: '十六進位顏色' }
+  }));
   const inGamut = (rgb: number[]) => rgb.every((c) => c >= -1e-4 && c <= 1 + 1e-4);
   /** sRGB of an OKLCH color, keeping lightness and hue and lowering chroma until it fits. */
   function oklchToRgb(lch: LCH): [number, number, number] {
@@ -212,7 +222,7 @@
 <div class="color-wheel-panel">
   <div class="wheel" bind:this={wheel} style:width={`${SIZE}px`} style:height={`${SIZE}px`} role="slider" tabindex="0"
     use:glideAction={glideOptions}
-    aria-label="color wheel: hue ring and saturation/value triangle" aria-valuetext={`hue ${Math.round(hsv[0])}, saturation ${Math.round(hsv[1] * 100)}%, value ${Math.round(hsv[2] * 100)}%`} aria-valuenow={Math.round(hsv[0])}
+    aria-label={t.wheel} aria-valuetext={say(t.valueText, { h: Math.round(hsv[0]), s: Math.round(hsv[1] * 100), v: Math.round(hsv[2] * 100) })} aria-valuenow={Math.round(hsv[0])}
     onpointerdown={(event) => { wheel.setPointerCapture(event.pointerId); hold(); pick(event, true); }}
     onpointermove={(event) => { if (dragging) pick(event); }}
     onpointerup={letGo} onpointercancel={letGo} onlostpointercapture={letGo}
@@ -231,33 +241,33 @@
   </div>
   <!-- To the right of the wheel: one horizontal stream of the schema dropdown, then its channels. -->
   <div class="channels">
-    <SubKeyframe presentation="inline" label="color schema" class="stream-dropdown" {glide}
+    <SubKeyframe presentation="inline" label={t.schema} class="stream-dropdown" {glide}
       items={COLOR_SCHEMAS.map((item) => ({ id: item, label: item, glide, terminal: glide, on_select: () => setSchema(item) }))}>
       {#snippet triggerContent()}{schema} ▾{/snippet}
       {#snippet itemDisplay(item)}{item.label}{item.id === schema ? ' ✓' : ''}{/snippet}
     </SubKeyframe>
-    {#if ink}<Control onclick={ink.choose} aria-pressed={ink.active} aria-label="use ink color (follows theme)" {glide} terminal={glide}><span class="ink-mark" aria-hidden="true"></span> ink</Control>{/if}
+    {#if ink}<Control onclick={ink.choose} aria-pressed={ink.active} aria-label={t.useInk} {glide} terminal={glide}><span class="ink-mark" aria-hidden="true"></span> {t.ink}</Control>{/if}
     <span class="swatch current" style:background={value} aria-hidden="true"></span>
     {#if schema === 'hsv'}
-      <span class="pair"><span class="channel">H</span><NumberBox resizePause autoSelectAllContent value={Math.round(hsv[0])} min={0} max={359} step={1} width="4ch" label="hue value" onchange={(hue: number) => commit([hue, hsv[1], hsv[2]])} /></span>
-      <HorizontalSlider {glide} terminal={glide} value={Math.round(hsv[0])} min={0} max={359} step={1} speed={120} label="hue" onchange={(hue: number) => commit([hue, hsv[1], hsv[2]])} />
-      <span class="pair"><span class="channel">S</span><NumberBox resizePause autoSelectAllContent value={Math.round(hsv[1] * 100)} min={0} max={100} step={1} width="4ch" label="saturation value" onchange={(sat: number) => commit([hsv[0], sat / 100, hsv[2]])} /></span>
-      <HorizontalSlider {glide} terminal={glide} value={Math.round(hsv[1] * 100)} min={0} max={100} step={1} speed={50} label="saturation" onchange={(sat: number) => commit([hsv[0], sat / 100, hsv[2]])} />
-      <span class="pair"><span class="channel">V</span><NumberBox resizePause autoSelectAllContent value={Math.round(hsv[2] * 100)} min={0} max={100} step={1} width="4ch" label="value value" onchange={(val: number) => commit([hsv[0], hsv[1], val / 100])} /></span>
-      <HorizontalSlider {glide} terminal={glide} value={Math.round(hsv[2] * 100)} min={0} max={100} step={1} speed={50} label="value" onchange={(val: number) => commit([hsv[0], hsv[1], val / 100])} />
+      <span class="pair"><span class="channel">H</span><NumberBox resizePause autoSelectAllContent value={Math.round(hsv[0])} min={0} max={359} step={1} width="4ch" label={say(t.valueOf, { name: t.hue })} onchange={(hue: number) => commit([hue, hsv[1], hsv[2]])} /></span>
+      <HorizontalSlider {glide} terminal={glide} value={Math.round(hsv[0])} min={0} max={359} step={1} speed={120} label={t.hue} onchange={(hue: number) => commit([hue, hsv[1], hsv[2]])} />
+      <span class="pair"><span class="channel">S</span><NumberBox resizePause autoSelectAllContent value={Math.round(hsv[1] * 100)} min={0} max={100} step={1} width="4ch" label={say(t.valueOf, { name: t.saturation })} onchange={(sat: number) => commit([hsv[0], sat / 100, hsv[2]])} /></span>
+      <HorizontalSlider {glide} terminal={glide} value={Math.round(hsv[1] * 100)} min={0} max={100} step={1} speed={50} label={t.saturation} onchange={(sat: number) => commit([hsv[0], sat / 100, hsv[2]])} />
+      <span class="pair"><span class="channel">V</span><NumberBox resizePause autoSelectAllContent value={Math.round(hsv[2] * 100)} min={0} max={100} step={1} width="4ch" label={say(t.valueOf, { name: t.value })} onchange={(val: number) => commit([hsv[0], hsv[1], val / 100])} /></span>
+      <HorizontalSlider {glide} terminal={glide} value={Math.round(hsv[2] * 100)} min={0} max={100} step={1} speed={50} label={t.value} onchange={(val: number) => commit([hsv[0], hsv[1], val / 100])} />
     {:else if schema === 'rgb'}
       {#each ['red', 'green', 'blue'] as channel, index (channel)}
-        <span class="pair"><span class="channel">{channel[0].toUpperCase()}</span><NumberBox resizePause autoSelectAllContent value={rgb[index]} min={0} max={255} step={1} width="4ch" label={`${channel} value`} onchange={(next: number) => setRgb(index, next)} /></span>
-        <HorizontalSlider {glide} terminal={glide} value={rgb[index]} min={0} max={255} step={1} speed={120} label={channel} onchange={(next: number) => setRgb(index, next)} />
+        <span class="pair"><span class="channel">{channel[0].toUpperCase()}</span><NumberBox resizePause autoSelectAllContent value={rgb[index]} min={0} max={255} step={1} width="4ch" label={say(t.valueOf, { name: t[channel as 'red' | 'green' | 'blue'] })} onchange={(next: number) => setRgb(index, next)} /></span>
+        <HorizontalSlider {glide} terminal={glide} value={rgb[index]} min={0} max={255} step={1} speed={120} label={t[channel as 'red' | 'green' | 'blue']} onchange={(next: number) => setRgb(index, next)} />
       {/each}
     {:else if schema === 'oklch'}
       {#each lchChannels as channel, index (channel.name)}
-        <span class="pair"><span class="channel">{channel.label}</span><NumberBox resizePause autoSelectAllContent value={Math.round(lch[index] * channel.scale)} min={0} max={channel.max} step={1} width="4ch" label={`oklch ${channel.name} value`} onchange={(next: number) => setLch(index, next / channel.scale)} /></span>
-        <HorizontalSlider {glide} terminal={glide} value={Math.round(lch[index] * channel.scale)} min={0} max={channel.max} step={1} speed={channel.speed} label={`oklch ${channel.name}`} onchange={(next: number) => setLch(index, next / channel.scale)} />
+        <span class="pair"><span class="channel">{channel.label}</span><NumberBox resizePause autoSelectAllContent value={Math.round(lch[index] * channel.scale)} min={0} max={channel.max} step={1} width="4ch" label={say(t.valueOf, { name: `oklch ${t[channel.name as 'lightness' | 'chroma' | 'hue']}` })} onchange={(next: number) => setLch(index, next / channel.scale)} /></span>
+        <HorizontalSlider {glide} terminal={glide} value={Math.round(lch[index] * channel.scale)} min={0} max={channel.max} step={1} speed={channel.speed} label={`oklch ${t[channel.name as 'lightness' | 'chroma' | 'hue']}`} onchange={(next: number) => setLch(index, next / channel.scale)} />
       {/each}
     {:else}
       <span class="pair"><span class="channel">hex</span>
-      <TextBox singleLine autoSelectAllContent bind:value={hexDraft} label="hex color" spellcheck={false} --textbox-width="7ch"
+      <TextBox singleLine autoSelectAllContent bind:value={hexDraft} label={t.hex} spellcheck={false} --textbox-width="7ch"
         onexit={(text) => { const hex = text.trim().replace(/^#/, ''); if (/^[0-9a-f]{6}$/i.test(hex)) commitRgb(hexToRgb(hex)); hexDraft = (lastValue || value).replace(/^#/, ''); }} /></span>
     {/if}
   </div>

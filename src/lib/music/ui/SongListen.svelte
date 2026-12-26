@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
-  import { HorizontalSlider } from '@legitminh/keyflow';
+  import { HorizontalSlider, localized, say } from '@legitminh/keyflow';
   import Control from '../../sketch/Control.svelte';
   import { keyboard, setKeyboard } from '../keyboard.svelte';
   import { audio, playRemote, prepareAudio, setVolume, stopAll, unlockAudio } from '../audio.svelte';
@@ -30,6 +30,12 @@
     return () => { removeEventListener('pointerdown', gesture, true); removeEventListener('keydown', gesture, true); };
   });
   onDestroy(() => { session.onnote = undefined; stopAll(); });
+  const t = $derived(localized({
+    en: { soundOn: 'turn on sound', loading: 'loading sounds…', failed: 'sounds failed to load. reload to try again.', volumeAt: 'volume {n}%', volume: 'volume', percent: '{n} percent' },
+    vi: { soundOn: 'bật âm thanh', loading: 'đang tải âm thanh…', failed: 'không tải được âm thanh. hãy tải lại trang để thử lại.', volumeAt: 'âm lượng {n}%', volume: 'âm lượng', percent: '{n} phần trăm' },
+    zh: { soundOn: '打开声音', loading: '正在加载声音…', failed: '声音加载失败。重新加载页面再试。', volumeAt: '音量 {n}%', volume: '音量', percent: '百分之 {n}' },
+    'zh-Hant': { soundOn: '開啟聲音', loading: '正在載入聲音…', failed: '聲音載入失敗。重新載入頁面再試。', volumeAt: '音量 {n}%', volume: '音量', percent: '百分之 {n}' }
+  }));
 </script>
 
 <div class="listen">
@@ -38,12 +44,12 @@
   </div>
   <p class="waiting" aria-live="polite">{status}</p>
   {#if !audio.running}
-    <Control onclick={() => void unlockAudio()}>turn on sound</Control>
+    <Control onclick={() => void unlockAudio()}>{t.soundOn}</Control>
   {/if}
-  {#if audio.loading}<p class="muted" role="status">loading sounds…</p>{:else if audio.failed}<p class="notice" role="alert">sounds failed to load. reload to try again.</p>{/if}
+  {#if audio.loading}<p class="muted" role="status">{t.loading}</p>{:else if audio.failed}<p class="notice" role="alert">{t.failed}</p>{/if}
   <div class="row volume">
-    <span>volume {Math.round(volume * 100)}%</span>
-    <HorizontalSlider bind:value={volume} min={0} max={1} step={0.05} label="volume" valueText={(value) => `${Math.round(value * 100)} percent`} onchange={changeVolume} />
+    <span>{say(t.volumeAt, { n: Math.round(volume * 100) })}</span>
+    <HorizontalSlider bind:value={volume} min={0} max={1} step={0.05} label={t.volume} valueText={(value) => say(t.percent, { n: Math.round(value * 100) })} onchange={changeVolume} />
   </div>
 </div>
 
