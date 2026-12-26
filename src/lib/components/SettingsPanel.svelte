@@ -12,19 +12,19 @@
   const themeIds: ThemeId[] = [...themes.map((_, index) => index), 'system'];
   const t = $derived(localized({
     en: { language: 'language', profile: 'profile', account: 'account', theme: 'theme', light: 'light', dark: 'dark', system: 'system', font: 'font',
-      fonts: { comic: 'comic sans', mono: 'mono', sans: 'sans serif', serif: 'serif', rounded: 'rounded' } as Record<string, string>,
+      fonts: { playful: 'playful', mono: 'mono', sans: 'sans serif', serif: 'serif', rounded: 'rounded' } as Record<string, string>,
       keypaths: 'shortcut labels', shownHide: 'shown · hide', hiddenShow: 'hidden · show', shown: 'shown', hidden: 'hidden',
       size: 'size', resetSize: 'reset size', scrolling: 'scrolling', native: 'native', byPage: 'by page' },
     vi: { language: 'ngôn ngữ', profile: 'hồ sơ', account: 'tài khoản', theme: 'giao diện', light: 'sáng', dark: 'tối', system: 'theo hệ thống', font: 'phông chữ',
-      fonts: { comic: 'comic sans', mono: 'đơn cách', sans: 'không chân', serif: 'có chân', rounded: 'tròn' } as Record<string, string>,
+      fonts: { playful: 'vui nhộn', mono: 'đơn cách', sans: 'không chân', serif: 'có chân', rounded: 'tròn' } as Record<string, string>,
       keypaths: 'nhãn phím tắt', shownHide: 'đang hiện · ẩn', hiddenShow: 'đang ẩn · hiện', shown: 'đang hiện', hidden: 'đang ẩn',
       size: 'cỡ', resetSize: 'đặt lại cỡ', scrolling: 'cuộn trang', native: 'mặc định', byPage: 'theo trang' },
     zh: { language: '语言', profile: '资料', account: '账户', theme: '主题', light: '浅色', dark: '深色', system: '跟随系统', font: '字体',
-      fonts: { comic: 'comic sans', mono: '等宽', sans: '无衬线', serif: '衬线', rounded: '圆体' } as Record<string, string>,
+      fonts: { playful: '手写', mono: '等宽', sans: '无衬线', serif: '衬线', rounded: '圆体' } as Record<string, string>,
       keypaths: '快捷键标签', shownHide: '已显示 · 隐藏', hiddenShow: '已隐藏 · 显示', shown: '已显示', hidden: '已隐藏',
       size: '大小', resetSize: '重置大小', scrolling: '滚动', native: '原生', byPage: '按页' },
     'zh-Hant': { language: '語言', profile: '資料', account: '帳戶', theme: '主題', light: '淺色', dark: '深色', system: '跟隨系統', font: '字型',
-      fonts: { comic: 'comic sans', mono: '等寬', sans: '無襯線', serif: '襯線', rounded: '圓體' } as Record<string, string>,
+      fonts: { playful: '手寫', mono: '等寬', sans: '無襯線', serif: '襯線', rounded: '圓體' } as Record<string, string>,
       keypaths: '快捷鍵標籤', shownHide: '已顯示 · 隱藏', hiddenShow: '已隱藏 · 顯示', shown: '已顯示', hidden: '已隱藏',
       size: '大小', resetSize: '重設大小', scrolling: '捲動', native: '原生', byPage: '按頁' }
   }));

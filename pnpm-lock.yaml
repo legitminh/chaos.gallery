@@ -8,12 +8,9 @@ importers:
 
   .:
     dependencies:
-      '@fontsource/comic-neue':
-        specifier: ^5.3.1
-        version: 5.3.1
       '@legitminh/keyflow':
-        specifier: github:legitminh/keyflow#1070e223ad9831ce446706d5ad3629b7598e97ba
-        version: https://codeload.github.com/legitminh/keyflow/tar.gz/1070e223ad9831ce446706d5ad3629b7598e97ba(svelte@5.60.2)
+        specifier: github:legitminh/keyflow#641387fab2886c457ba42e1162827604ef37759d
+        version: https://codeload.github.com/legitminh/keyflow/tar.gz/641387fab2886c457ba42e1162827604ef37759d(svelte@5.60.2)
       '@supabase/supabase-js':
         specifier: ^2.120.0
         version: 2.120.0
@@ -28,7 +25,7 @@ importers:
         version: 5.60.2
       visual.editor:
         specifier: github:legitminh/visual.editor#44a308f5a6cd253e8c58c2409cc1bff677f45d8a
-        version: https://codeload.github.com/legitminh/visual.editor/tar.gz/44a308f5a6cd253e8c58c2409cc1bff677f45d8a(@legitminh/keyflow@https://codeload.github.com/legitminh/keyflow/tar.gz/1070e223ad9831ce446706d5ad3629b7598e97ba(svelte@5.60.2))(svelte@5.60.2)
+        version: https://codeload.github.com/legitminh/visual.editor/tar.gz/44a308f5a6cd253e8c58c2409cc1bff677f45d8a(@legitminh/keyflow@https://codeload.github.com/legitminh/keyflow/tar.gz/641387fab2886c457ba42e1162827604ef37759d(svelte@5.60.2))(svelte@5.60.2)
     devDependencies:
       '@playwright/test':
         specifier: ^1.64.1
@@ -57,9 +54,6 @@ importers:
 
 packages:
 
-  '@fontsource/comic-neue@5.3.1':
-    resolution: {integrity: sha512-6ERto+92eOpG2inOrQf4KdgObng3W266D00qsq7DMaGms/MfUZTzupIJeX1Id+SzOF4of8ymY78WbruyWPWPGA==}
-
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
 
@@ -76,9 +70,9 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@legitminh/keyflow@https://codeload.github.com/legitminh/keyflow/tar.gz/1070e223ad9831ce446706d5ad3629b7598e97ba':
-    resolution: {gitHosted: true, integrity: sha512-Edk8OQVdjSpB3QnIrtBRBG2LQBYoCFWj8a3yp0W8QHCDPVhTRv9adNbTKLjEojZ9O6/ZZe4AVj+DpaUjG0q0Xw==, tarball: https://codeload.github.com/legitminh/keyflow/tar.gz/1070e223ad9831ce446706d5ad3629b7598e97ba}
-    version: 0.37.0
+  '@legitminh/keyflow@https://codeload.github.com/legitminh/keyflow/tar.gz/641387fab2886c457ba42e1162827604ef37759d':
+    resolution: {gitHosted: true, integrity: sha512-cCkIiCULFvXGe9nwXky5iNn/Pm6BTsHGA72YhEcQCvcnzZHpleBqVeGwUdDNMkHiO/uXHDEgEmy208wdqMEpVw==, tarball: https://codeload.github.com/legitminh/keyflow/tar.gz/641387fab2886c457ba42e1162827604ef37759d}
+    version: 0.38.0
     engines: {node: '>=22'}
     peerDependencies:
       svelte: ^5.56.10
@@ -584,8 +578,6 @@ packages:
 
 snapshots:
 
-  '@fontsource/comic-neue@5.3.1': {}
-
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
@@ -605,7 +597,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@legitminh/keyflow@https://codeload.github.com/legitminh/keyflow/tar.gz/1070e223ad9831ce446706d5ad3629b7598e97ba(svelte@5.60.2)':
+  '@legitminh/keyflow@https://codeload.github.com/legitminh/keyflow/tar.gz/641387fab2886c457ba42e1162827604ef37759d(svelte@5.60.2)':
     dependencies:
       svelte: 5.60.2
 
@@ -952,9 +944,9 @@ snapshots:
 
   undici-types@7.24.6: {}
 
-  visual.editor@https://codeload.github.com/legitminh/visual.editor/tar.gz/44a308f5a6cd253e8c58c2409cc1bff677f45d8a(@legitminh/keyflow@https://codeload.github.com/legitminh/keyflow/tar.gz/1070e223ad9831ce446706d5ad3629b7598e97ba(svelte@5.60.2))(svelte@5.60.2):
+  visual.editor@https://codeload.github.com/legitminh/visual.editor/tar.gz/44a308f5a6cd253e8c58c2409cc1bff677f45d8a(@legitminh/keyflow@https://codeload.github.com/legitminh/keyflow/tar.gz/641387fab2886c457ba42e1162827604ef37759d(svelte@5.60.2))(svelte@5.60.2):
     optionalDependencies:
-      '@legitminh/keyflow': https://codeload.github.com/legitminh/keyflow/tar.gz/1070e223ad9831ce446706d5ad3629b7598e97ba(svelte@5.60.2)
+      '@legitminh/keyflow': https://codeload.github.com/legitminh/keyflow/tar.gz/641387fab2886c457ba42e1162827604ef37759d(svelte@5.60.2)
       svelte: 5.60.2
 
   vite@8.4.2(@types/node@24.19.4):
