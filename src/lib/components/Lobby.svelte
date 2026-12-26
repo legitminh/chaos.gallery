@@ -5,13 +5,12 @@
   import Overlay from './Overlay.svelte';
   import ModeGuide from './guide/ModeGuide.svelte';
   import ListEditor from './ListEditor.svelte';
-  import Profile from './Profile.svelte';
-  import Account from './Account.svelte';
+  import SettingsPanel from './SettingsPanel.svelte';
   import RoleHelp from './RoleHelp.svelte';
   import RoleListEditor from './RoleListEditor.svelte';
   import GameMenu from './GameMenu.svelte';
   import { DEFAULT_ROLE_LIST, MAX_ROLE_LIST, ROLES, rolesFor, roleCounts, type RoleId } from '../game/werewolf';
-  import { accountsEnabled, account } from '../account.svelte';
+  import ToolIcon from '../sketch/ToolIcon.svelte';
   import { PLAYLISTS, playlistOf } from '../game/songs';
   import { isTurnGame } from '../game/lists';
   import { session } from '../game/session.svelte';
@@ -22,9 +21,8 @@
   import { brushSlotCount, MAX_BRUSH_SLOTS } from '../sketch/brushSlots';
 
   let { back }: { back: () => void } = $props();
-  /** Name, avatar and sign-in, without leaving the lobby. */
+  /** Settings (name, avatar, sign-in, display), without leaving the lobby. */
   let editing = $state(false);
-  const profileLabel = $derived(accountsEnabled && !account.id ? 'profile & sign in' : 'profile');
   let asking = $state(false), code = $state(''), codeError = $state(''), copied = $state('');
   const shared = $derived(session.shared);
   const host = $derived(session.isHost);
@@ -100,7 +98,7 @@
 
 <div class="page">
   {#if session.status !== 'joined'}
-    <div class="toolbar"><ExitButton on_close={back} /><h1>play</h1><span class="spacer"></span><Control onclick={() => editing = true}>{profileLabel}</Control></div>
+    <div class="toolbar"><ExitButton on_close={back} /><h1>play</h1><span class="spacer"></span><Control onclick={() => editing = true} aria-label="settings"><ToolIcon name="settings" /></Control></div>
     {#if session.status === 'connecting'}
       <p aria-live="polite">connecting…</p>
       <Control onclick={() => session.leave()}>cancel</Control>
@@ -127,7 +125,7 @@
         </span>
       {/if}
       {#if !session.linked || session.reconnecting}<span class="notice" role="status">reconnecting…</span>{/if}
-      <Control onclick={() => editing = true}>{profileLabel}</Control>
+      <Control onclick={() => editing = true} aria-label="settings"><ToolIcon name="settings" /></Control>
     </div>
 
     <section class="code-row" aria-label="lobby code">
@@ -351,11 +349,9 @@
 
 {#if guide}<ModeGuide bind:open={guideOpen} title={guide.title} about={guide.about} settings={guide.settings} />{/if}
 
-<Overlay bind:open={editing} label="profile">
-  <h2>profile</h2>
-  <Profile />
-  {#if accountsEnabled}<Account />{/if}
-  <div class="row"><ExitButton label="done" on_close={() => editing = false} /></div>
+<Overlay bind:open={editing} label="settings" wide>
+  <div class="toolbar"><ExitButton on_close={() => editing = false} /><h1>settings</h1></div>
+  <SettingsPanel />
 </Overlay>
 
 <Overlay bind:open={asking} label="join with code">
