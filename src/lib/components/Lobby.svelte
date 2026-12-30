@@ -10,7 +10,7 @@
   import RoleListEditor from './RoleListEditor.svelte';
   import GameMenu from './GameMenu.svelte';
   import { DEFAULT_ROLE_LIST, MAX_ROLE_LIST, ROLES, rolesFor, roleCounts, type RoleId } from '../game/werewolf';
-  import ToolIcon from '../sketch/ToolIcon.svelte';
+  import { ToolIcon } from 'visual.editor/keyflow';
   import { PLAYLISTS, playlistOf } from '../game/songs';
   import { isTurnGame } from '../game/lists';
   import { session } from '../game/session.svelte';

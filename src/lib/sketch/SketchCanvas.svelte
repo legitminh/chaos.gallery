@@ -6,18 +6,17 @@
   import { onMount, untrack, type Snippet } from 'svelte';
   import { get_input_frame, active_input_frame, min_box, HorizontalSlider, NumberBox, parse_number, HoldLayer, StaticButton, localized, say } from '@legitminh/keyflow';
   import { CanvasRenderer, InputController, ViewTransform, fromPointerEvents, growQuad, nudgeQuad, quadAngle, rectQuad, translateQuad, turnQuad, moveCorner, moveEdge, edgeMidpoint,
-    sanitizeBrush, KRITA_BASIC_PACK, type Brush, type VisualEditor, type Rect, type Quad } from 'visual.editor';
-  import { EyedropperIcon, ReferenceIcon, ReferenceTool as SharedReferenceTool, SnapKey, ToolPane, TransformTools, type ToolPaneController } from 'visual.editor/keyflow';
+    sanitizeBrush, KRITA_BASIC_PACK, SHAPE_KINDS, fillable, type Brush, type VisualEditor, type Rect, type Quad, type Ruler, type ShapeKind } from 'visual.editor';
+  import { EyedropperIcon, ReferenceIcon, ReferenceTool as SharedReferenceTool, RulerBar, RulerTool, SnapKey, ToolIcon, ToolPane, TransformTools, type RulerToolExports, type ToolPaneController } from 'visual.editor/keyflow';
   import Control from './Control.svelte';
-  import ToolIcon from './ToolIcon.svelte';
   import ColorPalette from './ColorPalette.svelte';
   import BrushTypes from './BrushTypes.svelte';
   import BrushConfigure from './BrushConfigure.svelte';
   import SlotIcon from './SlotIcon.svelte';
-  import { fillAt } from './fill';
+  import { finalImage } from '../game/images';
   import { brushSlotCount, loadBrushSlots, saveBrushSlots, loadPalette, savePalette, loadRecentColors, saveRecentColors, type BrushSlot } from './brushSlots';
 
-  type CanvasTool = 'brush' | 'eraser' | 'fill' | 'eyedropper' | 'lasso' | 'pan' | 'transform';
+  type CanvasTool = 'brush' | 'eraser' | 'shape' | 'fill' | 'eyedropper' | 'lasso' | 'pan' | 'transform';
   let { editor: initialEditor, locked = false, slots: slotSetting, leading, steady, trailing }: {
     editor: VisualEditor;
     /** Brush slots on the toolbar (the host's setting; 1…8). */
@@ -39,7 +38,11 @@
   let renderer: CanvasRenderer | undefined;
   let canvas = $state<HTMLCanvasElement>(), viewport = $state<HTMLDivElement>();
   let referenceTool = $state<{ toggle(): void }>(), referencesShown = $state<boolean>();
-  let brushMenu = $state<ToolPaneController>(), eraserMenu = $state<ToolPaneController>(), viewMenu = $state<ToolPaneController>();
+  let brushMenu = $state<ToolPaneController>(), eraserMenu = $state<ToolPaneController>(), shapeMenu = $state<ToolPaneController>(), viewMenu = $state<ToolPaneController>();
+  /** The ruler (an editor aid, never saved) and whether the toolbar is its config bar. */
+  let rulerTool = $state<RulerToolExports>(), ruler = $state<Ruler>(), rulerEditing = $state(false);
+  /** Flip: the drawing shown mirrored, to look at it afresh. Only the view changes. */
+  let flipped = $state(false);
 
   const read = <T,>(...args: [...unknown[], T]): T => args[args.length - 1] as T;
   let revision = $state(0), stateVersion = $state(0), selectionVersion = $state(0), viewVersion = $state(0);
@@ -48,27 +51,55 @@
     en: { filled: 'filled.', noFill: 'nothing to fill there.', noSelection: 'nothing selected.', picked: 'picked {color}.', noPick: 'nothing to pick there.', empty: 'the canvas is empty.',
       penSize: 'pen size', penSizeValue: 'pen size value', opacity: 'opacity', opacityValue: 'brush opacity value', opacityLabel: 'brush opacity', samples: 'eyedropper samples', allLayers: 'all layers', activeLayer: 'active layer',
       eraserSize: 'eraser size', eraserSizeValue: 'eraser size value', shortcuts: 'shortcuts', undo: 'undo', redo: 'redo', transformTools: 'transform tools', drawingToolbar: 'drawing toolbar',
-      brush: 'brush', brushN: 'brush {n}', again: '{tool} · choose again for settings', eraser: 'eraser', fill: 'fill', fillTitle: 'fill an area with the brush color', eyedropper: 'eyedropper',
+      brush: 'brush', brushN: 'brush {n}', again: '{tool} · choose again for settings', eraser: 'eraser', fill: 'bucket', fillTitle: 'bucket · fill an area with the brush color', eyedropper: 'eyedropper',
       eyedropperTitle: 'eyedropper · touch the canvas, then lift to give that color to the brush', reference: 'reference', referenceTitle: 'reference images · show or hide', lasso: 'lasso', transform: 'transform',
-      view: 'view', viewTitle: 'zoom and pan', clear: 'clear', deselect: 'deselect', zoomOut: 'zoom out', zoomIn: 'zoom in', pan: 'pan', fit: 'fit canvas', brushSettings: 'brush settings', eraserSettings: 'eraser settings' },
+      view: 'view', viewTitle: 'zoom and pan', clear: 'clear', deselect: 'deselect', zoomOut: 'zoom out', zoomIn: 'zoom in', pan: 'pan', fit: 'fit canvas', brushSettings: 'brush settings', eraserSettings: 'eraser settings',
+      shape: 'shape', shapeKind: 'shape ({kind})', shapeSettings: 'shape settings', shapeSize: 'shape size', shapeSizeValue: 'shape size value', shapeOpacity: 'shape opacity', shapeOpacityValue: 'shape opacity value',
+      fillShape: 'fill shape', fillOn: 'fill · on', fillOff: 'fill · off', noInside: 'lines have no inside to fill', filledKind: 'filled',
+      line: 'line', square: 'square', rectangle: 'rectangle', circle: 'circle', oval: 'oval',
+      ruler: 'ruler', rulerTitle: 'ruler · show or hide; tap the ruler to set it', flip: 'flip', flipTitle: 'flip · show the drawing mirrored, without changing it',
+      flipped: 'showing the drawing flipped.', unflipped: 'showing the drawing as it is.', configureRuler: 'configure ruler', closeRuler: 'close ruler config',
+      rulerDone: 'done with the ruler', straightRuler: 'straight ruler', circleRuler: 'circle ruler', ellipseRuler: 'ellipse ruler', rotate: 'rotate', rotateLeft: 'rotate left', rotateRight: 'rotate right',
+      rulerAngle: 'ruler angle', level: 'level', length: 'length', diameter: 'diameter', width: 'width', height: 'height', smaller: 'smaller', larger: 'larger', hideRuler: 'hide ruler' },
     vi: { filled: 'đã tô.', noFill: 'không có gì để tô ở đó.', noSelection: 'chưa chọn gì.', picked: 'đã lấy màu {color}.', noPick: 'không có màu để lấy ở đó.', empty: 'khung vẽ đang trống.',
       penSize: 'cỡ bút', penSizeValue: 'giá trị cỡ bút', opacity: 'độ đậm', opacityValue: 'giá trị độ đậm của cọ', opacityLabel: 'độ đậm của cọ', samples: 'ống hút màu lấy từ', allLayers: 'mọi lớp', activeLayer: 'lớp đang dùng',
       eraserSize: 'cỡ tẩy', eraserSizeValue: 'giá trị cỡ tẩy', shortcuts: 'phím tắt', undo: 'hoàn tác', redo: 'làm lại', transformTools: 'công cụ biến đổi', drawingToolbar: 'thanh công cụ vẽ',
-      brush: 'cọ', brushN: 'cọ {n}', again: '{tool} · chọn lần nữa để cài đặt', eraser: 'tẩy', fill: 'tô màu', fillTitle: 'tô một vùng bằng màu của cọ', eyedropper: 'ống hút màu',
+      brush: 'cọ', brushN: 'cọ {n}', again: '{tool} · chọn lần nữa để cài đặt', eraser: 'tẩy', fill: 'xô màu', fillTitle: 'xô màu · tô một vùng bằng màu của cọ', eyedropper: 'ống hút màu',
       eyedropperTitle: 'ống hút màu · chạm vào khung vẽ rồi nhấc lên để lấy màu đó cho cọ', reference: 'ảnh tham khảo', referenceTitle: 'ảnh tham khảo · hiện hoặc ẩn', lasso: 'chọn tự do', transform: 'biến đổi',
-      view: 'xem', viewTitle: 'thu phóng và kéo', clear: 'xóa', deselect: 'bỏ chọn', zoomOut: 'thu nhỏ', zoomIn: 'phóng to', pan: 'kéo', fit: 'vừa khung vẽ', brushSettings: 'cài đặt cọ', eraserSettings: 'cài đặt tẩy' },
+      view: 'xem', viewTitle: 'thu phóng và kéo', clear: 'xóa', deselect: 'bỏ chọn', zoomOut: 'thu nhỏ', zoomIn: 'phóng to', pan: 'kéo', fit: 'vừa khung vẽ', brushSettings: 'cài đặt cọ', eraserSettings: 'cài đặt tẩy',
+      shape: 'hình', shapeKind: 'hình ({kind})', shapeSettings: 'cài đặt hình', shapeSize: 'cỡ nét hình', shapeSizeValue: 'giá trị cỡ nét hình', shapeOpacity: 'độ đậm của hình', shapeOpacityValue: 'giá trị độ đậm của hình',
+      fillShape: 'tô kín hình', fillOn: 'tô kín · bật', fillOff: 'tô kín · tắt', noInside: 'đường thẳng không có bên trong để tô', filledKind: 'tô kín',
+      line: 'đường thẳng', square: 'hình vuông', rectangle: 'hình chữ nhật', circle: 'hình tròn', oval: 'hình bầu dục',
+      ruler: 'thước', rulerTitle: 'thước · hiện hoặc ẩn; chạm vào thước để chỉnh', flip: 'lật', flipTitle: 'lật · xem hình vẽ qua gương, không thay đổi nó',
+      flipped: 'đang xem hình vẽ bị lật.', unflipped: 'đang xem hình vẽ như cũ.', configureRuler: 'chỉnh thước', closeRuler: 'đóng chỉnh thước',
+      rulerDone: 'xong với thước', straightRuler: 'thước thẳng', circleRuler: 'thước tròn', ellipseRuler: 'thước bầu dục', rotate: 'xoay', rotateLeft: 'xoay trái', rotateRight: 'xoay phải',
+      rulerAngle: 'góc thước', level: 'nằm ngang', length: 'chiều dài', diameter: 'đường kính', width: 'chiều rộng', height: 'chiều cao', smaller: 'nhỏ hơn', larger: 'lớn hơn', hideRuler: 'ẩn thước' },
     zh: { filled: '已填充。', noFill: '那里没有可填充的区域。', noSelection: '没有选中任何内容。', picked: '已取色 {color}。', noPick: '那里没有可取的颜色。', empty: '画布是空的。',
       penSize: '笔刷大小', penSizeValue: '笔刷大小数值', opacity: '不透明度', opacityValue: '笔刷不透明度数值', opacityLabel: '笔刷不透明度', samples: '吸管取样', allLayers: '所有图层', activeLayer: '当前图层',
       eraserSize: '橡皮大小', eraserSizeValue: '橡皮大小数值', shortcuts: '快捷键', undo: '撤销', redo: '重做', transformTools: '变换工具', drawingToolbar: '绘画工具栏',
       brush: '笔刷', brushN: '笔刷 {n}', again: '{tool} · 再选一次打开设置', eraser: '橡皮', fill: '填充', fillTitle: '用笔刷颜色填充一个区域', eyedropper: '吸管',
       eyedropperTitle: '吸管 · 按住画布，松开时把那个颜色给笔刷', reference: '参考图', referenceTitle: '参考图 · 显示或隐藏', lasso: '套索', transform: '变换',
-      view: '视图', viewTitle: '缩放和平移', clear: '清除', deselect: '取消选择', zoomOut: '缩小', zoomIn: '放大', pan: '平移', fit: '适应画布', brushSettings: '笔刷设置', eraserSettings: '橡皮设置' },
+      view: '视图', viewTitle: '缩放和平移', clear: '清除', deselect: '取消选择', zoomOut: '缩小', zoomIn: '放大', pan: '平移', fit: '适应画布', brushSettings: '笔刷设置', eraserSettings: '橡皮设置',
+      shape: '形状', shapeKind: '形状（{kind}）', shapeSettings: '形状设置', shapeSize: '形状线宽', shapeSizeValue: '形状线宽数值', shapeOpacity: '形状不透明度', shapeOpacityValue: '形状不透明度数值',
+      fillShape: '填充形状', fillOn: '填充 · 开', fillOff: '填充 · 关', noInside: '直线没有内部可填充', filledKind: '已填充',
+      line: '直线', square: '正方形', rectangle: '矩形', circle: '圆形', oval: '椭圆',
+      ruler: '尺子', rulerTitle: '尺子 · 显示或隐藏；点按尺子来调整', flip: '翻转', flipTitle: '翻转 · 镜像显示画作，不改变它',
+      flipped: '正在显示翻转后的画作。', unflipped: '正在显示原样的画作。', configureRuler: '调整尺子', closeRuler: '关闭尺子设置',
+      rulerDone: '完成尺子', straightRuler: '直尺', circleRuler: '圆尺', ellipseRuler: '椭圆尺', rotate: '旋转', rotateLeft: '向左旋转', rotateRight: '向右旋转',
+      rulerAngle: '尺子角度', level: '水平', length: '长度', diameter: '直径', width: '宽度', height: '高度', smaller: '更小', larger: '更大', hideRuler: '隐藏尺子' },
     'zh-Hant': { filled: '已填充。', noFill: '那裡沒有可填充的區域。', noSelection: '沒有選取任何內容。', picked: '已取色 {color}。', noPick: '那裡沒有可取的顏色。', empty: '畫布是空的。',
       penSize: '筆刷大小', penSizeValue: '筆刷大小數值', opacity: '不透明度', opacityValue: '筆刷不透明度數值', opacityLabel: '筆刷不透明度', samples: '滴管取樣', allLayers: '所有圖層', activeLayer: '目前圖層',
       eraserSize: '橡皮擦大小', eraserSizeValue: '橡皮擦大小數值', shortcuts: '快捷鍵', undo: '復原', redo: '重做', transformTools: '變形工具', drawingToolbar: '繪畫工具列',
       brush: '筆刷', brushN: '筆刷 {n}', again: '{tool} · 再選一次開啟設定', eraser: '橡皮擦', fill: '填充', fillTitle: '用筆刷顏色填充一個區域', eyedropper: '滴管',
       eyedropperTitle: '滴管 · 按住畫布，放開時把那個顏色給筆刷', reference: '參考圖', referenceTitle: '參考圖 · 顯示或隱藏', lasso: '套索', transform: '變形',
-      view: '檢視', viewTitle: '縮放和平移', clear: '清除', deselect: '取消選取', zoomOut: '縮小', zoomIn: '放大', pan: '平移', fit: '符合畫布', brushSettings: '筆刷設定', eraserSettings: '橡皮擦設定' }
+      view: '檢視', viewTitle: '縮放和平移', clear: '清除', deselect: '取消選取', zoomOut: '縮小', zoomIn: '放大', pan: '平移', fit: '符合畫布', brushSettings: '筆刷設定', eraserSettings: '橡皮擦設定',
+      shape: '形狀', shapeKind: '形狀（{kind}）', shapeSettings: '形狀設定', shapeSize: '形狀線寬', shapeSizeValue: '形狀線寬數值', shapeOpacity: '形狀不透明度', shapeOpacityValue: '形狀不透明度數值',
+      fillShape: '填滿形狀', fillOn: '填滿 · 開', fillOff: '填滿 · 關', noInside: '直線沒有內部可填滿', filledKind: '已填滿',
+      line: '直線', square: '正方形', rectangle: '矩形', circle: '圓形', oval: '橢圓',
+      ruler: '尺', rulerTitle: '尺 · 顯示或隱藏；點按尺來調整', flip: '翻轉', flipTitle: '翻轉 · 鏡像顯示畫作，不改變它',
+      flipped: '正在顯示翻轉後的畫作。', unflipped: '正在顯示原樣的畫作。', configureRuler: '調整尺', closeRuler: '關閉尺的設定',
+      rulerDone: '完成尺', straightRuler: '直尺', circleRuler: '圓尺', ellipseRuler: '橢圓尺', rotate: '旋轉', rotateLeft: '向左旋轉', rotateRight: '向右旋轉',
+      rulerAngle: '尺的角度', level: '水平', length: '長度', diameter: '直徑', width: '寬度', height: '高度', smaller: '更小', larger: '更大', hideRuler: '隱藏尺' }
   }));
   let trace = $state.raw<[number, number][]>([]);
   let space = false, shift = false;
@@ -123,7 +154,7 @@
   const input = new InputController({
     strokeBegin(point) {
       if (locked) return;
-      const p = view.toDocument(point.x, point.y), current = point.kind === 'pen' && tool === 'pan' ? editor.state.tool : tool;
+      const p = view.fromViewport(point.x, point.y), current = point.kind === 'pen' && tool === 'pan' ? editor.state.tool : tool;
       if (current === 'transform') {
         const quad = editor.transform?.quad;
         if (!quad) return;
@@ -149,14 +180,14 @@
         picking = { ...picking, down: true, color: sampleAt(p), at: [point.x, point.y] }; gesture = { kind: 'pick', origin: p };
         return;
       }
-      if (current !== 'brush' && current !== 'eraser' && current !== 'fill') return;
+      if (current !== 'brush' && current !== 'eraser' && current !== 'shape' && current !== 'fill') return;
       if (!inside(p)) return;
       // Fills on release, so a second finger can still turn the touch into a pinch.
       if (current === 'fill') { gesture = { kind: 'fill', origin: p }; return; }
       if (editor.beginStroke(p[0], p[1], point.pressure, current)) gesture = { kind: 'paint', origin: p };
     },
     strokeMove(point) {
-      const p = view.toDocument(point.x, point.y);
+      const p = view.fromViewport(point.x, point.y);
       if (!gesture || gesture.kind === 'fill') return;
       if (gesture.kind === 'paint') editor.strokeTo(p[0], p[1], point.pressure, shift);
       else if (gesture.kind === 'pick') movePick(p, [point.x, point.y]);
@@ -167,10 +198,11 @@
     strokeEnd(point) {
       const current = gesture; gesture = undefined;
       if (!current) return;
-      const p = view.toDocument(point.x, point.y);
+      const p = view.fromViewport(point.x, point.y);
       if (current.kind === 'paint') { editor.strokeTo(p[0], p[1], point.pressure, shift); editor.endStroke(); }
       else if (current.kind === 'pick') { const color = sampleAt(p); stopPick(); finishPick(color); }
-      else if (current.kind === 'fill') { notice = fillAt(editor, ...current.origin) ? t.filled : t.noFill; redraw(); }
+      // The area is read from the finished picture: teammates' and blindfolded strokes bound it too.
+      else if (current.kind === 'fill') { notice = editor.fillAt(...current.origin, { image: finalImage(editor) }) === 'filled' ? t.filled : t.noFill; redraw(); }
       else if (current.kind === 'lasso') { editor.lasso(trace); trace = []; if (!editor.selection) notice = t.noSelection; }
       else if (current.kind === 'quad') dragQuad(current, p);
       else { resizeBox(current, p); editor.commitTransform(); }
@@ -182,10 +214,10 @@
       else if (current?.kind === 'move' || current?.kind === 'resize') editor.cancelTransform();
       else if (current?.kind === 'quad' && current.quad) editor.setTransformQuad(current.quad);
     },
-    pan(dx, dy) { userView = true; view.panBy(dx, dy); redraw(); },
+    pan(dx, dy) { userView = true; view.panBy(flipped ? -dx : dx, dy); redraw(); },
     pinch(phase, scale, x, y) {
-      if (phase === 'begin') pinchStart = { zoom: view.zoom, anchor: view.toDocument(x, y) };
-      else if (phase === 'move' && pinchStart) { userView = true; view.anchor(pinchStart.anchor[0], pinchStart.anchor[1], x, y, pinchStart.zoom * scale); redraw(); }
+      if (phase === 'begin') pinchStart = { zoom: view.zoom, anchor: view.fromViewport(x, y) };
+      else if (phase === 'move' && pinchStart) { userView = true; view.anchor(pinchStart.anchor[0], pinchStart.anchor[1], view.mirrorX(x), y, pinchStart.zoom * scale); redraw(); }
       else pinchStart = undefined;
     },
     undo, redo
@@ -300,7 +332,7 @@
       if (transformTool) return;
       panTool = false;
       if (!editor.beginTransformSession(false)) { notice = t.empty; return; }
-      fillTool = false; transformTool = true; notice = ''; redraw(); return;
+      fillTool = false; rulerEditing = false; transformTool = true; notice = ''; redraw(); return;
     }
     finishTransform();
     if (next === 'pan') { panTool = !panTool; syncInputOptions(); return; }
@@ -309,7 +341,7 @@
     if (next === 'fill') { fillTool = !fillTool; if (!fillTool) editor.setState({ tool: 'brush' }); syncInputOptions(); return; }
     fillTool = false;
     if (reselect && next === 'lasso') editor.setState({ tool: 'brush' });
-    else if (reselect && (next === 'brush' || next === 'eraser')) void (next === 'brush' ? brushMenu : eraserMenu)?.enter();
+    else if (reselect && (next === 'brush' || next === 'eraser' || next === 'shape')) void (next === 'brush' ? brushMenu : next === 'eraser' ? eraserMenu : shapeMenu)?.enter();
     else editor.setState({ tool: next });
     syncInputOptions();
   }
@@ -325,6 +357,18 @@
   }
   /** Repaint after layers changed outside the editor's history (a teammate's strokes). */
   export function refresh() { renderer?.request(); }
+  function toggleFlip() {
+    input.interrupt();
+    flipped = !flipped; view.mirrored = flipped;
+    notice = flipped ? t.flipped : t.unflipped;
+    redraw();
+  }
+  function toggleRuler() { input.interrupt(); if (!locked) rulerTool?.toggle(); }
+  // ------------------------------------------------------------------ shapes
+  const shapeKind = $derived(read(stateVersion, editor.state.shape ?? 'rectangle') as ShapeKind);
+  const shapeFill = $derived(read(stateVersion, !!editor.state.shapeFill));
+  const shapePaint = $derived(read(stateVersion, editor.paint('shape')));
+  const shapeLabel = $derived(say(t.shapeKind, { kind: shapeFill && fillable(shapeKind) ? `${t[shapeKind]}, ${t.filledKind}` : t[shapeKind] }));
   function zoomBy(factor: number) { userView = true; view.zoomAt(view.zoom * factor); redraw(); }
   function fit() { userView = false; view.fit(); redraw(); }
   function clearSelection() { editor.clearSelection(); }
@@ -433,8 +477,8 @@
     const wheel = (event: WheelEvent) => {
       const rect = viewport!.getBoundingClientRect();
       event.preventDefault(); input.interrupt(); userView = true;
-      if (event.ctrlKey || event.metaKey || !event.shiftKey) view.zoomAt(view.zoom * Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * .01), event.clientX - rect.left, event.clientY - rect.top);
-      else view.panBy(-event.deltaX, -event.deltaY);
+      if (event.ctrlKey || event.metaKey || !event.shiftKey) view.zoomAt(view.zoom * Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * .01), view.mirrorX(event.clientX - rect.left), event.clientY - rect.top);
+      else view.panBy(flipped ? event.deltaX : -event.deltaX, -event.deltaY);
       redraw();
     };
     const contextMenu = (event: MouseEvent) => event.preventDefault();
@@ -492,11 +536,12 @@
       element.removeEventListener('touchstart', touchStart); element.removeEventListener('touchmove', touchMove); element.removeEventListener('touchend', touchEnd);
     };
   });
-  $effect(() => { if (locked) untrack(() => { input.interrupt(); picking = undefined; finishTransform(); }); });
+  $effect(() => { if (locked) untrack(() => { input.interrupt(); picking = undefined; finishTransform(); rulerEditing = false; }); });
 
   const selectionBox = $derived(read(selectionVersion, viewVersion, editor.floating?.box ?? selection?.rect));
   const quad = $derived(read(selectionVersion, viewVersion, revision, transformTool ? editor.transform?.quad : undefined));
-  const transformStyle = $derived(read(viewVersion, `translate(${view.panX}px,${view.panY}px) scale(${view.zoom})`));
+  // Overlays follow the canvas, mirrored with it.
+  const transformStyle = $derived(read(viewVersion, flipped ? `translate(${view.viewportWidth - view.panX}px,${view.panY}px) scale(${-view.zoom},${view.zoom})` : `translate(${view.panX}px,${view.panY}px) scale(${view.zoom})`));
   const handle = $derived(read(viewVersion, 7 / view.zoom));
 </script>
 
@@ -528,6 +573,27 @@
   </div>
 {/snippet}
 
+{#snippet shapePanel()}
+  <div class="tool-stream">
+    <span class="stream-label">{t.shape}</span>
+    {#each SHAPE_KINDS as shape (shape)}
+      <Control glide terminal onclick={() => editor.setState({ shape })} aria-pressed={shapeKind === shape} aria-label={t[shape]}><ToolIcon name={shape} /></Control>
+    {/each}
+    <!-- Filled shapes are their inside alone; lines have none. -->
+    <Control glide onclick={() => editor.setState({ shapeFill: shapeFill ? undefined : true })} aria-pressed={shapeFill && fillable(shapeKind)} disabled={!fillable(shapeKind)}
+      aria-label={t.fillShape} title={fillable(shapeKind) ? (shapeFill ? t.fillOn : t.fillOff) : t.noInside}><ToolIcon name="shape-fill" /></Control>
+    <span class="stream-break" aria-hidden="true"></span>
+    <span class="pair"><span class="stream-label">{t.shapeSize}</span><NumberBox resizePause bind:value={() => shapePaint.size, (size) => editor.setPaint('shape', { size })} min={1} max={300} step={1} width="4ch" label={t.shapeSizeValue} /></span>
+    <HorizontalSlider glide terminal bind:value={() => shapePaint.size, (size) => editor.setPaint('shape', { size })} min={1} max={300} step={1} speed={40} label={t.shapeSize} />
+    <span class="pair"><span class="stream-label">{t.opacity}</span><NumberBox resizePause bind:value={() => Math.round(shapePaint.opacity * 100), (value) => editor.setPaint('shape', { opacity: value / 100 })} min={1} max={100} step={1} width="4ch" label={t.shapeOpacityValue} format={(value) => `${value}%`} parse={(text) => parse_number(text, '%')} /></span>
+    <HorizontalSlider glide terminal bind:value={() => Math.round(shapePaint.opacity * 100), (value) => editor.setPaint('shape', { opacity: value / 100 })} min={1} max={100} step={1} speed={50} label={t.shapeOpacity} />
+    <span class="stream-break" aria-hidden="true"></span>
+    <!-- The shape draws in a palette color of its own; the setter changes only the shape's color. -->
+    <ColorPalette glide palette={paletteColors} selected={paletteColors.indexOf(shapePaint.color)} value={paletteColors.includes(shapePaint.color) ? undefined : shapePaint.color} recent={recentColors}
+      onselect={(index) => editor.setPaint('shape', { color: paletteColors[index] })} onset={(value) => editor.setPaint('shape', { color: value })} />
+  </div>
+{/snippet}
+
 <!-- Keyflow takes the keys, so the browser does not act on them too. The sheet shows only while the modifier is held. -->
 <HoldLayer keys="mod" on_pressed_down={() => snapKey.down()} on_pressed_up={(event) => snapKey.up(event.cancelled)}>
   {#snippet children(held)}
@@ -540,7 +606,12 @@
 <div class="sketch">
   <div class="drawing-bar">
     <div class="drawing-tools" role="group" aria-label={transformTool ? t.transformTools : t.drawingToolbar}>
-      {#if transformTool}
+      {#if rulerEditing}
+      <RulerBar bind:ruler onexit={() => { rulerEditing = false; }} onhide={() => rulerTool?.hide()}
+        text={{ done: t.rulerDone, straight: t.straightRuler, circle: t.circleRuler, ellipse: t.ellipseRuler, rotate: t.rotate, rotateLeft: t.rotateLeft, rotateRight: t.rotateRight,
+          angle: t.rulerAngle, level: t.level, length: t.length, diameter: t.diameter, width: t.width, height: t.height, smaller: t.smaller, larger: t.larger, hide: t.hideRuler }} />
+      {@render steady?.()}
+      {:else if transformTool}
       <TransformTools {angle} onturn={(to) => reshape((quad) => turnQuad(quad, to))} onsize={(axis, steps) => reshape((quad, from) => growQuad(from, quad, axis, steps, snaps))}
         onmove={(right, down) => reshape((quad) => nudgeQuad(quad, right, down, snaps))} snap={snaps} onsnap={() => { snapping = !snapping; }}
         onreset={() => reshape((_quad, from) => rectQuad(from))}
@@ -553,7 +624,7 @@
         <Control glide onclick={() => chooseSlot(index)} aria-pressed={tool === 'brush' && activeSlot === index} aria-label={slotCount > 1 ? say(t.brushN, { n: index + 1 }) : t.brush}
           title={say(t.again, { tool: slotCount > 1 ? say(t.brushN, { n: index + 1 }) : t.brush })}><SlotIcon color={slotColor} /></Control>
       {/each}
-      <Control glide onclick={() => { void chooseTool('eraser'); }} aria-pressed={tool === 'eraser'} aria-label={t.eraser} title={say(t.again, { tool: t.eraser })}><ToolIcon name="eraser" /></Control>
+      <Control glide onclick={() => { void chooseTool('shape'); }} aria-pressed={tool === 'shape'} aria-label={shapeLabel} title={say(t.again, { tool: shapeLabel })}><ToolIcon name={shapeKind} /></Control>
       <Control onclick={() => { void chooseTool('fill'); }} aria-pressed={tool === 'fill'} aria-label={t.fill} title={t.fillTitle}><ToolIcon name="fill" /></Control>
       <!-- While sampling, the eyedropper is a color preview, not a control. -->
       <Control onclick={() => { void chooseTool('eyedropper'); }} aria-pressed={!!picking} aria-label={t.eyedropper}
@@ -561,8 +632,12 @@
       <!-- Reference panes float over the drawing; this shows or hides them all. -->
       <Control onclick={() => referenceTool?.toggle()} aria-pressed={!!referencesShown} aria-label={t.reference}
         title={t.referenceTitle}><ReferenceIcon /></Control>
+      <!-- The ruler lies on the drawing; tap it to turn or size it. -->
+      <Control onclick={toggleRuler} aria-pressed={!!ruler} aria-label={t.ruler} title={t.rulerTitle}><ToolIcon name="ruler" /></Control>
+      <Control glide onclick={() => { void chooseTool('eraser'); }} aria-pressed={tool === 'eraser'} aria-label={t.eraser} title={say(t.again, { tool: t.eraser })}><ToolIcon name="eraser" /></Control>
       <Control onclick={() => { void chooseTool('lasso'); }} aria-pressed={tool === 'lasso'} aria-label={t.lasso}><ToolIcon name="lasso" /></Control>
       <Control onclick={() => { void chooseTool('transform'); }} aria-pressed={tool === 'transform'} aria-label={t.transform}><ToolIcon name="transform" /></Control>
+      <Control onclick={toggleFlip} aria-pressed={flipped} aria-label={t.flip} title={t.flipTitle}><ToolIcon name="flip" /></Control>
       <Control bare onclick={undo} disabled={!canUndo || locked} aria-label={t.undo}><ToolIcon name="undo" /></Control>
       <Control bare onclick={redo} disabled={!canRedo || locked} aria-label={t.redo}><ToolIcon name="redo" /></Control>
       <Control onclick={() => { void viewMenu?.enter(); }} aria-label={t.view} title={t.viewTitle}><ToolIcon name="settings" /></Control>
@@ -592,12 +667,15 @@
     <ToolPane persistent label={t.eraserSettings} bind:this={eraserMenu}>
       {#snippet children()}{@render brushPanel('eraser')}{/snippet}
     </ToolPane>
+    <ToolPane persistent label={t.shapeSettings} bind:this={shapeMenu}>
+      {#snippet children()}{@render shapePanel()}{/snippet}
+    </ToolPane>
   </div>
 
   <div class="raster-viewport" class:locked bind:this={viewport} role="img" aria-label="sketch canvas" tabindex="-1"
     onpointerdown={(event) => pointer(event, 'down')} onlostpointercapture={(event) => { if (!(event.buttons & 3) && !event.pressure) input.interrupt(); }}
     data-revision={revision} data-tool={tool}>
-    <canvas class="visual-canvas" bind:this={canvas}></canvas>
+    <canvas class="visual-canvas" class:flipped bind:this={canvas}></canvas>
     <svg class="raster-selection" width="100%" height="100%" aria-hidden="true">
       <g style:transform={transformStyle} style:transform-origin="0 0">
         {#if trace.length}
@@ -631,6 +709,7 @@
         </svg>
       </div>
     {/if}
+    <RulerTool bind:this={rulerTool} bind:ruler bind:editing={rulerEditing} {editor} {view} {viewVersion} disabled={locked} text={{ configure: t.configureRuler, close: t.closeRuler }} />
     <SharedReferenceTool bind:this={referenceTool} bind:visible={referencesShown} {editor} disabled={locked} onnotice={(message) => notice = message} />
   </div>
 </div>
@@ -647,6 +726,8 @@
   .drawing-tools :global(.eyedropper-control.sampling) { pointer-events: none; }
   .drawing-tools :global(.eyedropper-control.sampling svg) { transform: scale(1.2); }
   .visual-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  /* Flip mirrors only what is shown; the renderer draws as ever. */
+  .visual-canvas.flipped { transform: scaleX(-1); }
   .raster-selection { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
   /* Inner radius 2 min-box, ring 1 min-box wide: 8 segments alternate the color as is and the color over white. */
   .eyedropper-ring { position: absolute; width: calc(var(--min-box) * 6); height: calc(var(--min-box) * 6); translate: -50% -50%; pointer-events: none; z-index: 2; }
