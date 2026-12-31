@@ -1,6 +1,6 @@
 <script lang="ts">
   import { NumberBox, SubKeyframe, localized, parse_number, say } from '@legitminh/keyflow';
-  import Control from '../../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import { instruments, instrumentById } from '../audio/instruments';
   import { parseOctaveRange } from '../notes';
   import { keyboard, setKeyboard, DEFAULT_KEYBOARD, KEY_SIZE, KEY_BORDER_MAX, MARGIN_MAX, SIDES } from '../keyboard.svelte';

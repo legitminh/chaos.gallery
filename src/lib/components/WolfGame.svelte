@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ExitButton, LineTextBox, localized, say } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import Avatar from './Avatar.svelte';
   import Timer from './Timer.svelte';
   import Overlay from './Overlay.svelte';

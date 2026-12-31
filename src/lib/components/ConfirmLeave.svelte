@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ExitButton, localized } from '@legitminh/keyflow';
   import Overlay from './Overlay.svelte';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import { session } from '../game/session.svelte';
   let { open = $bindable(false), message, onconfirm }: { open?: boolean; message?: string; onconfirm: () => void } = $props();
   /** The host can end the game and keep the lobby, with everyone in it. */

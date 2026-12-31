@@ -1,6 +1,6 @@
 <script lang="ts">
   import { localized, say } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import StreamChat from './StreamChat.svelte';
   import Flipbook from './Flipbook.svelte';
   import ExportButtons from './ExportButtons.svelte';

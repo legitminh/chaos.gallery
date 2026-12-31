@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { localized, say } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
 
   /** Seconds left (number only), counting down. Pressing it hides or shows the number; the choice is remembered. */
   let { deadline, onexpire }: { deadline: number; onexpire?: () => void } = $props();

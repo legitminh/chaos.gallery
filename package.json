@@ -13,12 +13,12 @@
     "worker:deploy": "pnpm --dir worker deploy"
   },
   "dependencies": {
-    "@legitminh/keyflow": "github:legitminh/keyflow#88d90e29ce97d7dff5be27d153e3366dcfdd7ca4",
+    "@legitminh/keyflow": "github:legitminh/keyflow#9ceb135c78f7de15f8269392815bf62cbb2184b1",
     "@supabase/supabase-js": "^2.120.0",
     "fflate": "^0.8.3",
     "gifenc": "^1.0.3",
     "svelte": "^5.57.3",
-    "visual.editor": "github:legitminh/visual.editor#fbfd21ea736110e608826b0ad763bf640b29a011"
+    "visual.editor": "github:legitminh/visual.editor#461777d1045dc14cf249df902702b90c4bddb09c"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",

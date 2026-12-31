@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ExitButton, localized, say } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import Overlay from './Overlay.svelte';
   import { ROLES, type RoleId } from '../game/werewolf';
 

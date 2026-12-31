@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fonts, KeypathToggle, LanguageMenu, keypath_visibility, localized, lockstep_scrolling, min_box, set_text_font, set_theme_id, state_theme, themes, type ThemeId } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import Profile from './Profile.svelte';
   import Account from './Account.svelte';
   import { accountsEnabled } from '../account.svelte';

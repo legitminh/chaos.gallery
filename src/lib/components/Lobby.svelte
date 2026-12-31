@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ExitButton, HorizontalSlider, LineTextBox, NumberBox, SubKeyframe, localized, parse_number, resize_pause, say } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import Avatar from './Avatar.svelte';
   import Overlay from './Overlay.svelte';
   import ModeGuide from './guide/ModeGuide.svelte';

@@ -2,7 +2,7 @@
   import { onDestroy, untrack } from 'svelte';
   import type { VisualEditor } from 'visual.editor';
   import { localized, say } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import { noticeText } from '../game/notices';
   import SketchCanvas from '../sketch/SketchCanvas.svelte';
   import Timer from './Timer.svelte';

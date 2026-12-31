@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { ExitButton, TextBox, SubKeyframe, localized, say } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import Overlay from './Overlay.svelte';
   import { session } from '../game/session.svelte';
   import { LIST_SOURCES, MAX_CUSTOM, answersFor, customList, downloadList, parseList } from '../game/lists';

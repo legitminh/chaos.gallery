@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { HorizontalSlider, localized, say } from '@legitminh/keyflow';
-  import Control from '../../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import { keyboard, setKeyboard } from '../keyboard.svelte';
   import { audio, playRemote, prepareAudio, setVolume, stopAll, unlockAudio } from '../audio.svelte';
   import { session } from '../../game/session.svelte';

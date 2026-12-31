@@ -1,6 +1,6 @@
 <script lang="ts">
   import { localized } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import Profile from './Profile.svelte';
   import Account from './Account.svelte';
   import { accountsEnabled } from '../account.svelte';

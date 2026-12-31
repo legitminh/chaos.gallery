@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { LineTextBox, localized, say } from '@legitminh/keyflow';
   import type { VisualEditor } from 'visual.editor';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import SketchCanvas from '../sketch/SketchCanvas.svelte';
   import Timer from './Timer.svelte';
   import ConfirmLeave from './ConfirmLeave.svelte';

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ExitButton, localized, say } from '@legitminh/keyflow';
   import { onDestroy } from 'svelte';
-  import Control from '../../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import Overlay from '../Overlay.svelte';
   import GuideContent from './GuideContent.svelte';
   import { ACTORS, buildGuide, describe, type Step } from '../../game/guide';

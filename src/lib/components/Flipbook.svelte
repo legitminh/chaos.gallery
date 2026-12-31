@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { localized, say } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
 
   /** A flipbook: plays the frames in a loop. */
   let { frames, frameMs = 250 }: { frames: string[]; frameMs?: number } = $props();

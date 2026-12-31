@@ -1,6 +1,6 @@
 <script lang="ts">
   import { LineTextBox, localized } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import Avatar from './Avatar.svelte';
   import { profile, saveProfile, avatarFromFile } from '../profile.svelte';
   import { session } from '../game/session.svelte';

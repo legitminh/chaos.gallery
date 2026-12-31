@@ -1,6 +1,6 @@
 <script lang="ts">
   import { localized, say } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import { someoneWhoLeft } from '../game/notices';
   import Avatar from './Avatar.svelte';
   import ConfirmLeave from './ConfirmLeave.svelte';

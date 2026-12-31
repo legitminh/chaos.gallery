@@ -1,6 +1,6 @@
 <script lang="ts">
   import { SubKeyframe, TextBox, localized, say, type TextBoxController } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import { GAME_TAGS, GAME_TAG_LABELS, PRESETS, type GameTag, type Preset } from '../game/types';
   import { search } from '../game/search';
 

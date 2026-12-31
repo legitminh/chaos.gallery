@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { localized, say } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import Avatar from './Avatar.svelte';
   import StreamChat from './StreamChat.svelte';
   import Flipbook from './Flipbook.svelte';

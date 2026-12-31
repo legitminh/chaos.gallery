@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { LineTextBox, localized } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import { session } from '../game/session.svelte';
   import { noticeText } from '../game/notices';
 

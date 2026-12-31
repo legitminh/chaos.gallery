@@ -7,12 +7,7 @@
   import { get_input_frame, active_input_frame, min_box, HorizontalSlider, NumberBox, parse_number, HoldLayer, StaticButton, localized, say } from '@legitminh/keyflow';
   import { CanvasRenderer, InputController, ViewTransform, fromPointerEvents, growQuad, nudgeQuad, quadAngle, rectQuad, translateQuad, turnQuad, moveCorner, moveEdge, edgeMidpoint,
     sanitizeBrush, KRITA_BASIC_PACK, SHAPE_KINDS, fillable, type Brush, type VisualEditor, type Rect, type Quad, type Ruler, type ShapeKind } from 'visual.editor';
-  import { EyedropperIcon, ReferenceIcon, ReferenceTool as SharedReferenceTool, RulerBar, RulerTool, SnapKey, ToolIcon, ToolPane, TransformTools, type RulerToolExports, type ToolPaneController } from 'visual.editor/keyflow';
-  import Control from './Control.svelte';
-  import ColorPalette from './ColorPalette.svelte';
-  import BrushTypes from './BrushTypes.svelte';
-  import BrushConfigure from './BrushConfigure.svelte';
-  import SlotIcon from './SlotIcon.svelte';
+  import { BrushConfigure, BrushTypes, ColorPalette, Control, EyedropperIcon, ReferenceIcon, ReferenceTool as SharedReferenceTool, RulerBar, RulerTool, SlotIcon, SnapKey, ToolIcon, ToolPane, TransformTools, type RulerToolExports, type ToolPaneController } from 'visual.editor/keyflow';
   import { finalImage } from '../game/images';
   import { brushSlotCount, loadBrushSlots, saveBrushSlots, loadPalette, savePalette, loadRecentColors, saveRecentColors, type BrushSlot } from './brushSlots';
 
@@ -104,9 +99,9 @@
   let trace = $state.raw<[number, number][]>([]);
   let space = false, shift = false;
   let panTool = $state(false), transformTool = $state(false), fillTool = $state(false);
-  /** The eyedropper is a momentary ability of the brush or fill: armed, it samples while the pointer is down
+  /** The eyedropper is a momentary ability of the brush, shape or fill: armed, it samples while the pointer is down
    * (previewing the color on its icon and in a ring at the pointer) and on release gives the color to that tool. */
-  let picking = $state<{ target: 'brush' | 'fill'; down: boolean; color?: string; at?: [number, number] }>();
+  let picking = $state<{ target: 'brush' | 'fill' | 'shape'; down: boolean; color?: string; at?: [number, number] }>();
   /** Sampling reads cached tiles of the composite, and runs at most once a frame; the ring follows every move. */
   let sampleTile: ((x: number, y: number) => string | undefined) | undefined;
   let pickFrame: number | undefined, pickLatest: { p: [number, number]; at: [number, number] } | undefined;
@@ -308,10 +303,11 @@
   function finishPick(color: string | undefined) {
     const target = picking?.target ?? 'brush';
     picking = undefined;
-    if (color) { setPaletteColor(color); notice = say(t.picked, { color }); }
+    if (color) { if (target === 'shape') editor.setPaint('shape', { color }); else setPaletteColor(color); notice = say(t.picked, { color }); }
     else notice = t.noPick;
     fillTool = target === 'fill';
-    if (editor.state.tool !== 'brush') editor.setState({ tool: 'brush' });
+    const back = target === 'shape' ? 'shape' : 'brush';
+    if (editor.state.tool !== back) editor.setState({ tool: back });
     syncInputOptions();
   }
   async function chooseTool(next: CanvasTool) {
@@ -324,7 +320,7 @@
       if (wasPicking) { syncInputOptions(); return; }
       finishTransform();
       panTool = false;
-      picking = { target: fillTool ? 'fill' : 'brush', down: false };
+      picking = { target: fillTool ? 'fill' : editor.state.tool === 'shape' ? 'shape' : 'brush', down: false };
       syncInputOptions(); return;
     }
     const reselect = !wasPicking && !panTool && !transformTool && !fillTool && next === editor.state.tool;
@@ -545,6 +541,14 @@
   const handle = $derived(read(viewVersion, 7 / view.zoom));
 </script>
 
+{#snippet eyedropperSettings()}
+  <!-- Every drawing tool with a color shares the eyedropper and where it samples. -->
+  <span class="stream-break" aria-hidden="true"></span>
+  <span class="stream-label">{t.samples}</span>
+  <Control glide onclick={() => editor.setState({ eyedropper: undefined })} aria-pressed={eyedropperSource === 'all'}>{t.allLayers}</Control>
+  <Control glide onclick={() => editor.setState({ eyedropper: 'layer' })} aria-pressed={eyedropperSource === 'layer'}>{t.activeLayer}</Control>
+{/snippet}
+
 {#snippet brushPanel(kind: 'brush' | 'eraser')}
   {@const reference = kind === 'eraser' ? eraserRef : brushRef}
   {@const current = kind === 'eraser' ? currentEraser : currentBrush}
@@ -557,11 +561,7 @@
       <HorizontalSlider glide terminal bind:value={penOpacity} min={1} max={100} step={1} speed={50} label={t.opacityLabel} />
       <span class="stream-break" aria-hidden="true"></span>
       <ColorPalette glide palette={paletteColors} selected={selectedPalette} recent={recentColors} onselect={selectPalette} onset={setPaletteColor} />
-      <!-- The brush and fill share the eyedropper and where it samples. -->
-      <span class="stream-break" aria-hidden="true"></span>
-      <span class="stream-label">{t.samples}</span>
-      <Control glide onclick={() => editor.setState({ eyedropper: undefined })} aria-pressed={eyedropperSource === 'all'}>{t.allLayers}</Control>
-      <Control glide onclick={() => editor.setState({ eyedropper: 'layer' })} aria-pressed={eyedropperSource === 'layer'}>{t.activeLayer}</Control>
+      {@render eyedropperSettings()}
     {:else}
       <span class="pair"><span class="stream-label">{t.eraserSize}</span><NumberBox resizePause autoSelectAllContent bind:value={eraserSize} min={1} max={500} step={1} width="4ch" label={t.eraserSizeValue} /></span>
       <HorizontalSlider glide terminal bind:value={eraserSize} min={1} max={500} step={1} speed={60} label={t.eraserSize} />
@@ -591,6 +591,7 @@
     <!-- The shape draws in a palette color of its own; the setter changes only the shape's color. -->
     <ColorPalette glide palette={paletteColors} selected={paletteColors.indexOf(shapePaint.color)} value={paletteColors.includes(shapePaint.color) ? undefined : shapePaint.color} recent={recentColors}
       onselect={(index) => editor.setPaint('shape', { color: paletteColors[index] })} onset={(value) => editor.setPaint('shape', { color: value })} />
+    {@render eyedropperSettings()}
   </div>
 {/snippet}
 
@@ -619,28 +620,28 @@
       {:else}
       {@render leading?.()}
       {@render steady?.()}
+      <Control onclick={() => { void viewMenu?.enter(); }} aria-label={t.view} title={t.viewTitle}><ToolIcon name="settings" /></Control>
       {#each slots.slice(0, slotCount) as slot, index (index)}
         {@const slotColor = paletteColors[slot.palette ?? index] ?? slot.color}
         <Control glide onclick={() => chooseSlot(index)} aria-pressed={tool === 'brush' && activeSlot === index} aria-label={slotCount > 1 ? say(t.brushN, { n: index + 1 }) : t.brush}
           title={say(t.again, { tool: slotCount > 1 ? say(t.brushN, { n: index + 1 }) : t.brush })}><SlotIcon color={slotColor} /></Control>
       {/each}
       <Control glide onclick={() => { void chooseTool('shape'); }} aria-pressed={tool === 'shape'} aria-label={shapeLabel} title={say(t.again, { tool: shapeLabel })}><ToolIcon name={shapeKind} /></Control>
-      <Control onclick={() => { void chooseTool('fill'); }} aria-pressed={tool === 'fill'} aria-label={t.fill} title={t.fillTitle}><ToolIcon name="fill" /></Control>
+      <Control glide onclick={() => { void chooseTool('fill'); }} aria-pressed={tool === 'fill'} aria-label={t.fill} title={t.fillTitle}><ToolIcon name="fill" /></Control>
       <!-- While sampling, the eyedropper is a color preview, not a control. -->
-      <Control onclick={() => { void chooseTool('eyedropper'); }} aria-pressed={!!picking} aria-label={t.eyedropper}
+      <Control glide onclick={() => { void chooseTool('eyedropper'); }} aria-pressed={!!picking} aria-label={t.eyedropper}
         class={picking?.down ? 'eyedropper-control sampling' : 'eyedropper-control'} title={t.eyedropperTitle}><EyedropperIcon color={eyedropperColor} /></Control>
       <!-- Reference panes float over the drawing; this shows or hides them all. -->
-      <Control onclick={() => referenceTool?.toggle()} aria-pressed={!!referencesShown} aria-label={t.reference}
+      <Control glide onclick={() => referenceTool?.toggle()} aria-pressed={!!referencesShown} aria-label={t.reference}
         title={t.referenceTitle}><ReferenceIcon /></Control>
       <!-- The ruler lies on the drawing; tap it to turn or size it. -->
-      <Control onclick={toggleRuler} aria-pressed={!!ruler} aria-label={t.ruler} title={t.rulerTitle}><ToolIcon name="ruler" /></Control>
+      <Control glide onclick={toggleRuler} aria-pressed={!!ruler} aria-label={t.ruler} title={t.rulerTitle}><ToolIcon name="ruler" /></Control>
       <Control glide onclick={() => { void chooseTool('eraser'); }} aria-pressed={tool === 'eraser'} aria-label={t.eraser} title={say(t.again, { tool: t.eraser })}><ToolIcon name="eraser" /></Control>
       <Control onclick={() => { void chooseTool('lasso'); }} aria-pressed={tool === 'lasso'} aria-label={t.lasso}><ToolIcon name="lasso" /></Control>
-      <Control onclick={() => { void chooseTool('transform'); }} aria-pressed={tool === 'transform'} aria-label={t.transform}><ToolIcon name="transform" /></Control>
-      <Control onclick={toggleFlip} aria-pressed={flipped} aria-label={t.flip} title={t.flipTitle}><ToolIcon name="flip" /></Control>
+      <Control glide onclick={() => { void chooseTool('transform'); }} aria-pressed={tool === 'transform'} aria-label={t.transform}><ToolIcon name="transform" /></Control>
+      <Control glide onclick={toggleFlip} aria-pressed={flipped} aria-label={t.flip} title={t.flipTitle}><ToolIcon name="flip" /></Control>
       <Control bare onclick={undo} disabled={!canUndo || locked} aria-label={t.undo}><ToolIcon name="undo" /></Control>
       <Control bare onclick={redo} disabled={!canRedo || locked} aria-label={t.redo}><ToolIcon name="redo" /></Control>
-      <Control onclick={() => { void viewMenu?.enter(); }} aria-label={t.view} title={t.viewTitle}><ToolIcon name="settings" /></Control>
       {@render trailing?.()}
       <!-- Contextual controls come last so they never move the shortcuts of the permanent tools. -->
       {#if selection && !locked}

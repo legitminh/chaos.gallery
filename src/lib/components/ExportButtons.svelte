@@ -1,6 +1,6 @@
 <script lang="ts">
   import { localized } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import { exportAnimation, exportGif, exportZip } from '../game/export';
   import { session } from '../game/session.svelte';
   import type { Entry } from '../game/types';

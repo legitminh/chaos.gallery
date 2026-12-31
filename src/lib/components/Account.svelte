@@ -1,6 +1,6 @@
 <script lang="ts">
   import { LineTextBox, localized, say } from '@legitminh/keyflow';
-  import Control from '../sketch/Control.svelte';
+  import { Control } from 'visual.editor/keyflow';
   import { account, sendEmailCode, signInWithGoogle, signOut, verifyEmailCode } from '../account.svelte';
   import { session } from '../game/session.svelte';
 
